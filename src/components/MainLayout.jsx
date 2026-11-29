@@ -7,12 +7,10 @@ import PrediccionApp  from '../modules/prediccion/PrediccionApp';
 import EscandallosApp from '../modules/escandallos/EscandallosApp';
 import ProductionPersonnelApp from '../modules/personnel-live/ProductionPersonnelApp';
 import ProduccionApp  from '../modules/produccion/ProduccionApp';
-import TenantAdministration from '../modules/administration/TenantAdministration';
 import ConfigurationHome from '../modules/administration/ConfigurationHome';
 import { navigationAllowed, banksSectionAllowed, visibleModules, personnelTabAllowed } from '../application/tenancy/accessNavigation';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import logoCliente from '../assets/logo_cliente.png';
 import platformLogo from '../assets/vegen-digital.png';
 import './MainLayout.css';
 
@@ -69,7 +67,7 @@ const renderModulo = (modulo, tab, user, onPersonnelNavigate) => {
     case 'Personal':    return <ProductionPersonnelApp tabActiva={tab} onNavigate={onPersonnelNavigate} />;
     case 'Producción':  return <ProduccionApp   tabActiva={tab} />;
     case 'Config':      return <div className="shell-admin"><ConfigurationHome /></div>;
-    case 'PlatformAdmin': return <div className="shell-admin"><TenantAdministration platform /></div>;
+    case 'PlatformAdmin': return <div className="shell-admin"><ConfigurationHome /></div>;
     default:
       return (
         <div className="flex flex-col items-center justify-center py-24 text-center select-none">
@@ -97,15 +95,18 @@ const AccesoRestringido = ({ modulo }) => (
 
 /* ─── COMPONENTE PRINCIPAL ───────────────────────────────────────────────── */
 const MainLayout = ({ user: propsUser }) => {
-  const { user: authUser, can, isModuleEnabled, platformCan, navigationScope, setNavigationScope, availableOrganizations, availableOperationalUnits, activeOperationalUnit, switchOperationalUnit, activeOrganization, switchOrganization, logout, updatePassword } = useAuth();
+  const { user: authUser, profile, role, can, isModuleEnabled, platformCan, navigationScope, setNavigationScope, availableOrganizations, availableOperationalUnits, activeOperationalUnit, switchOperationalUnit, activeOrganization, switchOrganization, logout, updatePassword } = useAuth();
   const user = authUser || propsUser;
   const [initialNavigation] = useState(readNavigation);
   const [moduloActivo,      setModuloActivo]      = useState(() => initialNavigation.module || (activeOrganization ? 'Dashboard' : 'PlatformAdmin'));
   const [tabActiva,         setTabActiva]          = useState(() => initialNavigation.section || (activeOrganization ? 'Inicio' : 'Tenants'));
+  const lastSections = useRef({});
+  const [banksVisited, setBanksVisited] = useState(() => initialNavigation.module === 'Bancos');
+  const [banksTab, setBanksTab] = useState(() => initialNavigation.module === 'Bancos' ? initialNavigation.section || 'Consolidado' : 'Consolidado');
   const [sidebarOpen,       setSidebarOpen]        = useState(true);
   const modulosPermitidos = visibleModules(Object.keys(MODULOS), can, isModuleEnabled, platformCan, navigationScope);
   if (activeOrganization && !modulosPermitidos.includes('Dashboard')) modulosPermitidos.unshift('Dashboard');
-  const permittedTabs = mod => MODULOS[mod].tabs.filter(tab => (mod !== 'Bancos' || banksSectionAllowed(tab, can)) && (mod !== 'Personal' || personnelTabAllowed(tab, can)));
+  const permittedTabs = mod => !activeOrganization && platformCan('platform.tenants.provision') ? MODULOS[mod].tabs : MODULOS[mod].tabs.filter(tab => (mod !== 'Bancos' || banksSectionAllowed(tab, can)) && (mod !== 'Personal' || personnelTabAllowed(tab, can)));
 
   // Change password modal state
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -138,20 +139,25 @@ const MainLayout = ({ user: propsUser }) => {
     }
   };
 
-  const navigationKey = Object.keys(MODULOS).filter(mod => (mod === 'Dashboard' && activeOrganization || navigationAllowed(mod, can, isModuleEnabled, platformCan)) && (mod === 'PlatformAdmin' || mod === 'Config' && platformCan('platform.tenants.provision') || !!activeOrganization)).map(mod => mod + ':' + permittedTabs(mod).join(',')).join('|');
+  const navigationKey = Object.keys(MODULOS).filter(mod => (!activeOrganization && platformCan('platform.tenants.provision') && MODULOS[mod].group !== 'sistema') || ((mod === 'Dashboard' && activeOrganization || navigationAllowed(mod, can, isModuleEnabled, platformCan)) && (mod === 'PlatformAdmin' || mod === 'Config' && platformCan('platform.tenants.provision') || !!activeOrganization))).map(mod => mod + ':' + permittedTabs(mod).join(',')).join('|');
+  useEffect(() => {
+    lastSections.current[moduloActivo] = tabActiva;
+    if (moduloActivo === 'Bancos') { setBanksVisited(true); setBanksTab(tabActiva); }
+  }, [moduloActivo, tabActiva]);
+
   useEffect(() => {
     const current = navigationKey.split('|').find(entry => entry.startsWith(moduloActivo + ':'));
     const tabs = current?.split(':')[1].split(',') || [];
     if (!current || !tabs.includes(tabActiva)) {
       const entries = navigationKey.split('|');
-      const first = (entries.find(entry => entry.startsWith('Dashboard:')) || entries[0] || '').split(':');
+      const first = (entries.find(entry => entry.startsWith(activeOrganization ? 'Dashboard:' : 'PlatformAdmin:')) || entries[0] || '').split(':');
       setModuloActivo(first[0] || 'Dashboard');
       setTabActiva(first[1]?.split(',')[0] || 'Sin acceso');
       if (first[0]) writeNavigation(first[0], first[1]?.split(',')[0] || 'Sin acceso', true);
     } else {
       writeNavigation(moduloActivo, tabActiva, true);
     }
-  }, [navigationKey, moduloActivo, tabActiva]);
+  }, [navigationKey, moduloActivo, tabActiva, activeOrganization]);
 
   useEffect(() => {
     const restore = () => {
@@ -167,11 +173,12 @@ const MainLayout = ({ user: propsUser }) => {
 
   const cambiarModulo = (mod) => {
     if (mod === 'PlatformAdmin') setNavigationScope('platform');
-    if (mod === 'Config') setNavigationScope('organization');
+    if (mod === 'Config') setNavigationScope(activeOrganization ? 'organization' : 'platform');
     if (mod !== 'PlatformAdmin' && activeOrganization) setNavigationScope('organization');
-    writeNavigation(mod, permittedTabs(mod)[0]);
+    const section = permittedTabs(mod).includes(lastSections.current[mod]) ? lastSections.current[mod] : permittedTabs(mod)[0];
+    writeNavigation(mod, section);
     setModuloActivo(mod);
-    setTabActiva(permittedTabs(mod)[0]);
+    setTabActiva(section);
   };
 
   const cerrarSesion = async () => {
@@ -203,54 +210,12 @@ const MainLayout = ({ user: propsUser }) => {
       }}>
         {/* Logo + Organization Switcher + Nav */}
         <div className="shell-identity-navigation">
-          <div style={{display:"flex",alignItems:"center",flexShrink:0}}><img src={platformLogo} alt="Vegen Digital" style={{width:132,height:44,objectFit:'cover'}}/></div>
+          <div style={{display:"flex",alignItems:"center",flexShrink:0}}><img src={platformLogo} alt="Vegen Digital" style={{width:82,height:36,objectFit:'cover'}}/></div>
 
-          {/* Tenant identity appears only within its active business context. */}
-          {/* Tenancy & Organization Switcher */}
-          {availableOrganizations && availableOrganizations.length > 0 && (
-            <div className="shell-tenant-control" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--c-surface-2)', padding: '0.25rem 0.5rem', borderRadius: 'var(--r-md)', border: '1px solid var(--c-border)' }}>
-              {activeOrganization?.code === 'EL_CRIOLLO' && <img src={logoCliente} alt="" style={{height:28, width:28, objectFit:'contain', flexShrink:0}}/>}
-              <select
-                aria-label="Tenant activo"
-                value={activeOrganization?.id || ''}
-                onChange={(e) => switchOrganization(e.target.value)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  color: 'var(--c-text-1)',
-                  cursor: 'pointer',
-                  minWidth: 0,
-                  maxWidth: '100%',
-                  height: 32,
-                  minHeight: 32,
-                  padding: '0.25rem',
-                  boxSizing: 'border-box',
-                  margin: 0,
-                }}
-              >
-                <option value="" disabled={!platformCan('platform.tenants.provision')}>{platformCan('platform.tenants.provision') ? 'Sin organización · Plataforma' : 'Seleccionar organización'}</option>
-                {availableOrganizations.map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {org.name || org.legalName || org.taxId || 'Organización'}{org.role ? ` (${org.role})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Línea divisoria */}
-          <div style={{ width: '1px', height: '28px', background: 'var(--c-border)' }} />
-
-          {activeOrganization && availableOperationalUnits?.length > 0 && <select style={{maxWidth:210}} aria-label="Unidad operativa activa" value={activeOperationalUnit?.id || ''} onChange={e=>switchOperationalUnit(e.target.value || null)}><option value="">Contexto de organización</option>{availableOperationalUnits?.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select>}
-          <details className="shell-launcher">
-            <summary aria-label="Abrir módulos">Módulos <span aria-hidden="true">▾</span></summary>
-            <nav aria-label="Módulos operativos" className="shell-launcher-menu">
-              {Object.entries(MODULOS).filter(([key, mod]) => mod.group !== 'sistema' && modulosPermitidos.includes(key)).map(([key, mod]) =>
-                <button key={key} aria-current={moduloActivo === key ? 'page' : undefined} onClick={e => { cambiarModulo(key); e.currentTarget.closest('details').open = false; }}><span aria-hidden="true">{mod.icon}</span> {mod.label}</button>)}
-            </nav>
-          </details>
+          <nav aria-label="Módulos operativos" className="shell-module-navigation">
+            {Object.entries(MODULOS).filter(([key, mod]) => mod.group !== 'sistema' && modulosPermitidos.includes(key)).map(([key, mod]) =>
+              <button key={key} aria-current={moduloActivo === key ? 'page' : undefined} onClick={() => cambiarModulo(key)}>{mod.label}</button>)}
+          </nav>
         </div>
 
         {/* Perfil */}
@@ -266,7 +231,7 @@ const MainLayout = ({ user: propsUser }) => {
             />
             <div className="shell-profile-identity" style={{ lineHeight: 1.2 }}>
               <p style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--c-text-1)', margin: 0 }}>
-                {user?.displayName || 'Usuario'}
+                {profile?.display_name || user?.user_metadata?.full_name || user?.displayName || user?.email?.split('@')[0] || 'Usuario'}
               </p>
               <p style={{ fontSize: '0.6875rem', color: 'var(--c-text-4)', margin: 0 }}>
                 {user?.email}
@@ -337,6 +302,15 @@ const MainLayout = ({ user: propsUser }) => {
           zIndex: 20,
           flexShrink: 0,
         }}>
+          <div className="shell-context">
+            <label htmlFor="shell-organization">Organización</label>
+            <select id="shell-organization" aria-label="Tenant activo" value={activeOrganization?.id || ''} onChange={e => { const id = e.target.value; const mod = id ? 'Dashboard' : 'PlatformAdmin'; const tab = id ? 'Inicio' : 'Tenants'; writeNavigation(mod, tab); setModuloActivo(mod); setTabActiva(tab); switchOrganization(id); }}>
+              <option value="" disabled={!platformCan('platform.tenants.provision')}>{platformCan('platform.tenants.provision') ? 'Sin organización · Plataforma' : 'Seleccionar organización'}</option>
+              {availableOrganizations?.map(org => <option key={org.id} value={org.id}>{org.name || org.legalName || 'Organización'}</option>)}
+            </select>
+            <span>{activeOrganization ? (role || activeOrganization.role || 'Organización') : 'Plataforma'}</span>
+            {activeOrganization && availableOperationalUnits?.length > 0 && <><label htmlFor="shell-unit">Unidad operativa</label><select id="shell-unit" aria-label="Unidad operativa activa" value={activeOperationalUnit?.id || ''} onChange={e => switchOperationalUnit(e.target.value || null)}><option value="">Contexto de organización</option>{availableOperationalUnits.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></>}
+          </div>
           {/* Módulo header */}
           <div className="shell-sidebar-heading" style={{
             padding: '1rem 0.875rem 0.75rem',
@@ -365,7 +339,7 @@ const MainLayout = ({ user: propsUser }) => {
 
           {/* Nav tabs */}
           <nav className="shell-section-navigation" style={{ flex: 1, padding: '0.625rem', overflowY: 'auto', overflowX: 'hidden' }}>
-            {tabActual?.tabs.filter(tab => moduloActivo !== 'Bancos' || banksSectionAllowed(tab, can)).map((tab, i) => {
+            {(tabActual && moduloActivo !== 'PlatformAdmin' ? permittedTabs(moduloActivo) : []).map((tab, i) => {
               const isActive = tabActiva === tab;
               return (
                 <button
@@ -472,7 +446,7 @@ const MainLayout = ({ user: propsUser }) => {
           <div style={{ maxWidth: '1280px', margin: '0 auto' }}>
 
             {/* Page header */}
-            <div style={{ marginBottom: '1rem' }}>
+            {moduloActivo !== 'PlatformAdmin' && <div style={{ marginBottom: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.375rem' }}>
                 <span style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--c-text-4)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                   {MODULOS[moduloActivo]?.label}
@@ -492,7 +466,7 @@ const MainLayout = ({ user: propsUser }) => {
                   background: 'var(--c-brand)', marginTop: '2px', flexShrink: 0,
                 }} />
               </div>
-            </div>
+            </div>}
 
             {/* Panel de contenido */}
             <div className="shell-content-panel" style={{
@@ -504,11 +478,13 @@ const MainLayout = ({ user: propsUser }) => {
               padding: '1.25rem',
               animation: 'fadeIn 200ms ease',
             }}>
+              {activeOrganization && banksVisited && navigationAllowed('Bancos', can, isModuleEnabled, platformCan) && <div hidden={moduloActivo !== 'Bancos'}><ExtractosApp key={activeOrganization.id} tabActiva={moduloActivo === 'Bancos' ? tabActiva : banksTab} /></div>}
+              {moduloActivo === 'PlatformAdmin' && <><h1 className="heading-display">HORECA Modular</h1><p>Administración de plataforma</p></>}
               {moduloActivo !== 'PlatformAdmin' && !(moduloActivo === 'Config' && platformCan('platform.tenants.provision')) && !activeOrganization ? <div role="status"><h2 className="heading-section">Selecciona una organización</h2><p>Elige un tenant en el selector para abrir {MODULOS[moduloActivo]?.label || 'sus módulos'}. El contexto de plataforma no concede acceso a sus datos.</p></div>
                 : ((moduloActivo !== 'Dashboard' && !navigationAllowed(moduloActivo, can, isModuleEnabled, platformCan)) || (moduloActivo === 'Bancos' && !banksSectionAllowed(tabActiva, can)))
                 ? <AccesoRestringido modulo={moduloActivo} />
                 : moduloActivo === 'Dashboard' ? <div className="space-y-4"><p className="text-sm text-gray-600">Accede a los módulos disponibles de tu organización.</p><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{Object.entries(MODULOS).filter(([key, mod]) => mod.group !== 'sistema' && key !== 'Dashboard' && navigationAllowed(key, can, isModuleEnabled, platformCan)).map(([key, mod]) => <button key={key} onClick={() => cambiarModulo(key)} className="rounded-xl border border-gray-200 bg-white p-4 text-left shadow-sm hover:border-emerald-600 focus-visible:outline-emerald-700"><span aria-hidden="true">{mod.icon}</span><strong className="block mt-2">{mod.label}</strong><span className="block mt-1 text-xs text-gray-600">{MODULE_DESCRIPTIONS[key]}</span><span className="block mt-3 text-xs font-semibold text-emerald-800">Disponible · Abrir →</span></button>)}</div></div>
-                : renderModulo(moduloActivo, tabActiva, user, cambiarTab)
+                : moduloActivo === 'Bancos' ? null : renderModulo(moduloActivo, tabActiva, user, cambiarTab)
               }
             </div>
           </div>

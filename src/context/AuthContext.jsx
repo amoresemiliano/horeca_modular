@@ -29,6 +29,17 @@ const AuthContext = createContext({
   logout: async () => {},
 });
 
+const CONTEXT_KEY = 'horeca.selectedContext';
+function readStoredContext(userId) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CONTEXT_KEY));
+    return saved?.userId === userId ? saved : {};
+  } catch { return {}; }
+}
+function storeContext(context) {
+  try { if (context) sessionStorage.setItem(CONTEXT_KEY, JSON.stringify(context)); else sessionStorage.removeItem(CONTEXT_KEY); } catch { /* storage is optional */ }
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -46,6 +57,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const selectedContext = useRef({ userId: null, organizationId: null, unitId: null });
+  const pendingSelection = useRef(null);
   const contextRequest = useRef(0);
 
   function cleanUrlAuthParams() {
@@ -61,18 +73,22 @@ export function AuthProvider({ children }) {
 
   const resolveFullContext = useCallback(async (authUser, targetOrgId = null, targetUnitId = null) => {
     const request = ++contextRequest.current;
-    // Clear authority before resolving another identity, organization or scope.
-    setProfile(null);
-    setAvailableOrganizations([]);
-    setMembership(null);
-    setRole(null);
-    setOrganizationId(null);
-    setActiveOrganization(null);
-    setActiveOperationalUnit(null);
-    setEffectiveCapabilities([]);
-    setEntitlements([]);
-    setPlatformCapabilities([]);
-    setAvailableOperationalUnits([]);
+    // A same-user refresh keeps the last verified authority until a complete
+    // replacement is ready. Identity changes must never inherit that authority.
+    const sameIdentity = !!authUser && selectedContext.current.userId === authUser.id;
+    if (!sameIdentity) {
+      setProfile(null);
+      setAvailableOrganizations([]);
+      setMembership(null);
+      setRole(null);
+      setOrganizationId(null);
+      setActiveOrganization(null);
+      setActiveOperationalUnit(null);
+      setEffectiveCapabilities([]);
+      setEntitlements([]);
+      setPlatformCapabilities([]);
+      setAvailableOperationalUnits([]);
+    }
     if (!authUser) {
       setProfile(null);
       setMembership(null);
@@ -98,22 +114,12 @@ export function AuthProvider({ children }) {
 
       if (profErr || !profData) {
         console.warn('FAIL-CLOSED: No active user profile found for auth_user_id:', authUser.id);
-        setProfile(null);
-        setMembership(null);
-        setRole(null);
-        setOrganizationId(null);
-        setAvailableOrganizations([]);
-        setActiveOrganization(null);
-        setEffectiveCapabilities([]);
-        return;
+        throw profErr || new Error('No active profile');
       }
-
-      setProfile(profData);
 
       const { data: platformAllowed, error: platformError } = await supabase.rpc('core_platform_can', { capability: 'platform.tenants.provision' });
       if (platformError) throw platformError;
       if (request !== contextRequest.current) return;
-      setPlatformCapabilities(platformAllowed === true ? ['platform.tenants.provision'] : []);
 
       // 2. Fetch memberships
       let query = supabase
@@ -149,13 +155,7 @@ export function AuthProvider({ children }) {
       if (memErr) throw memErr;
       if ((!memList || memList.length === 0) && platformAllowed !== true) {
         console.warn('FAIL-CLOSED: No active organization membership found for profile:', profData.id);
-        setMembership(null);
-        setRole(null);
-        setOrganizationId(null);
-        setAvailableOrganizations([]);
-        setActiveOrganization(null);
-        setEffectiveCapabilities([]);
-        return;
+        throw new Error('No active membership');
       }
 
       // Build available organizations
@@ -191,25 +191,14 @@ export function AuthProvider({ children }) {
           }
         }
       }
-      setAvailableOrganizations(orgs);
-
       // Select active organization
-      const previous = selectedContext.current.userId === authUser.id ? selectedContext.current : {};
+      const previous = sameIdentity ? selectedContext.current : readStoredContext(authUser.id);
       const selectedOrg = selectOrganization(orgs, targetOrgId, previous.organizationId, platformAllowed === true);
       const activeMem = selectedOrg ? memList?.find((m) => m.organization_id === selectedOrg.id) : null;
-      const unitId = targetOrgId ? targetUnitId : previous.unitId || null;
-
-      if (selectedContext.current.userId !== authUser.id) {
-        setNavigationScope(platformAllowed === true ? 'platform' : 'organization');
-      }
-      if (!selectedOrg && platformAllowed === true) setNavigationScope('platform');
-      selectedContext.current = { userId: authUser.id, organizationId: selectedOrg?.id || null, unitId: activeMem ? unitId : null };
-      setActiveOrganization(selectedOrg);
-      setOrganizationId(selectedOrg?.id || null);
+      let unitId = targetOrgId ? targetUnitId : previous.unitId || null;
+      let resolvedUnits = [], resolvedCaps = [], resolvedEntitlements = [];
 
       if (activeMem) {
-        const orgInfo = orgs.find((o) => o.id === activeMem.organization_id);
-
         // Fetch capabilities for active membership
         let caps = [];
         if (activeMem.role_template_id) {
@@ -250,23 +239,33 @@ export function AuthProvider({ children }) {
 
         const { data: units, error: unitsError } = await supabase.from('eco_operational_units').select('id,name').eq('organization_id',activeMem.organization_id).eq('is_active',true);
         if (unitsError) throw unitsError;
-        if (unitId && !units.some(u=>u.id===unitId)) throw new Error('Invalid active unit');
+        if (unitId && !units.some(u=>u.id===unitId)) unitId = null;
 
         // The canonical gate resolves role activity, scope, revoke precedence and
         // required entitlements. Candidate codes alone never confer authority.
         const decisions = await resolveAuthorizedCapabilities(supabase, activeMem.organization_id, caps, unitId);
         if (request !== contextRequest.current) return;
-        selectedContext.current = { userId: authUser.id, organizationId: activeMem.organization_id, unitId };
-        setMembership(activeMem);
-        setRole(activeMem.role || null);
-        setOrganizationId(activeMem.organization_id);
-        setActiveOrganization(orgInfo);
-        setActiveOperationalUnit(unitId ? { id: unitId } : null);
-        setAvailableOperationalUnits(units);
-        setEffectiveCapabilities(decisions);
-
-        setEntitlements(entData || []);
+        resolvedUnits = units;
+        resolvedCaps = decisions;
+        resolvedEntitlements = entData || [];
       }
+      if (request !== contextRequest.current) return;
+      const scope = selectedOrg ? 'organization' : platformAllowed === true ? 'platform' : 'organization';
+      const resolved = { userId: authUser.id, organizationId: selectedOrg?.id || null, unitId: activeMem ? unitId : null, navigationScope: scope };
+      selectedContext.current = resolved;
+      storeContext(resolved);
+      setProfile(profData);
+      setAvailableOrganizations(orgs);
+      setPlatformCapabilities(platformAllowed === true ? ['platform.tenants.provision'] : []);
+      setNavigationScope(scope);
+      setMembership(activeMem || null);
+      setRole(activeMem?.role || null);
+      setOrganizationId(selectedOrg?.id || null);
+      setActiveOrganization(selectedOrg);
+      setActiveOperationalUnit(resolvedUnits.find(u => u.id === unitId) || null);
+      setAvailableOperationalUnits(resolvedUnits);
+      setEffectiveCapabilities(resolvedCaps);
+      setEntitlements(resolvedEntitlements);
     } catch (err) {
       if (request !== contextRequest.current) return;
       console.error('FAIL-CLOSED: Exception resolving user context:', err);
@@ -279,29 +278,31 @@ export function AuthProvider({ children }) {
       setEffectiveCapabilities([]);
       setEntitlements([]);
       setPlatformCapabilities([]);
+      setActiveOperationalUnit(null);
+      setAvailableOperationalUnits([]);
+      selectedContext.current = { userId: null, organizationId: null, unitId: null };
+      storeContext(null);
     }
   }, []);
 
   useEffect(() => {
     let mounted = true;
     const requestCounter = contextRequest;
-    const safetyTimer = setTimeout(() => {
-      if (mounted) setLoading(false);
-    }, 4000);
-
     async function initAuth() {
+      let ownRequest = contextRequest.current;
       try {
         const { data: { session } } = await supabase.auth.getSession();
+        if (ownRequest !== contextRequest.current) return;
         if (session?.user && mounted) {
           if (window.location.pathname === '/reset-password') setIsPasswordRecovery(true);
           setUser(session.user);
+          ownRequest = contextRequest.current + 1;
           await resolveFullContext(session.user);
         }
       } catch (err) {
         console.error('Auth initialization error:', err);
       } finally {
-        if (mounted) {
-          clearTimeout(safetyTimer);
+        if (mounted && ownRequest === contextRequest.current) {
           setLoading(false);
         }
       }
@@ -320,11 +321,17 @@ export function AuthProvider({ children }) {
       if (!mounted) return;
       if (session?.user) {
         setUser(session.user);
+        if (event === 'TOKEN_REFRESHED' && pendingSelection.current?.userId === session.user.id) return;
+        if (pendingSelection.current?.userId !== session.user.id) pendingSelection.current = null;
+        const ownRequest = contextRequest.current + 1;
         await resolveFullContext(session.user);
+        if (!mounted || ownRequest !== contextRequest.current) return;
         cleanUrlAuthParams();
       } else {
+        pendingSelection.current = null;
         ++contextRequest.current;
         selectedContext.current = { userId: null, organizationId: null, unitId: null };
+        storeContext(null);
         setUser(null);
         setProfile(null);
         setMembership(null);
@@ -336,6 +343,7 @@ export function AuthProvider({ children }) {
         setEffectiveCapabilities([]);
         setEntitlements([]);
         setPlatformCapabilities([]);
+        setAvailableOperationalUnits([]);
       }
       setLoading(false);
       }, 0);
@@ -344,28 +352,31 @@ export function AuthProvider({ children }) {
     return () => {
       mounted = false;
       ++requestCounter.current;
-      clearTimeout(safetyTimer);
       subscription?.unsubscribe();
     };
   }, [resolveFullContext]);
 
   const switchOrganization = async (targetOrgId) => {
     if (!user) return;
+    const selection = { userId: user.id };
+    pendingSelection.current = selection;
     setLoading(true);
     try {
       await resolveFullContext(user, targetOrgId);
     } finally {
-      setLoading(false);
+      if (pendingSelection.current === selection) { pendingSelection.current = null; setLoading(false); }
     }
   };
 
   const switchOperationalUnit = async (targetUnitId) => {
     if (!user || !organizationId) return;
+    const selection = { userId: user.id };
+    pendingSelection.current = selection;
     setLoading(true);
     try {
       await resolveFullContext(user, organizationId, targetUnitId);
     } finally {
-      setLoading(false);
+      if (pendingSelection.current === selection) { pendingSelection.current = null; setLoading(false); }
     }
   };
 
@@ -429,12 +440,15 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    pendingSelection.current = null;
+    ++contextRequest.current;
     setLoading(true);
     try {
       await supabase.auth.signOut();
     } finally {
       ++contextRequest.current;
       selectedContext.current = { userId: null, organizationId: null, unitId: null };
+      storeContext(null);
       setUser(null);
       setProfile(null);
       setMembership(null);
@@ -446,6 +460,7 @@ export function AuthProvider({ children }) {
       setEffectiveCapabilities([]);
       setEntitlements([]);
       setPlatformCapabilities([]);
+      setAvailableOperationalUnits([]);
       setLoading(false);
     }
   };

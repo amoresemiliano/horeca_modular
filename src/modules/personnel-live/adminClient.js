@@ -1,6 +1,11 @@
 import { supabase } from '../../lib/supabase';
 import { localDate } from '../personal/domain';
 
+export function personnelDeniedMessage(hostname) {
+  const preview = hostname.endsWith('.vercel.app') && hostname !== 'horecamodular-git-dev-vegen-s-projects.vercel.app';
+  return preview ? 'Personal solo está disponible desde el entorno autorizado.' : 'No se pudo verificar el acceso a Personal.';
+}
+
 export async function personnelCommand(organizationId, unitId, action, payload = {}) {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) throw new Error('La sesión ha caducado. Vuelve a entrar.');
@@ -9,7 +14,7 @@ export async function personnelCommand(organizationId, unitId, action, payload =
   catch { throw new Error('No hay conexión. No se han guardado los cambios.'); }
   const result = await response.json();
   if (!response.ok || result.error) {
-    const messages = { ACCESS_DENIED: 'No tienes autorización para esta operación.', DENIED: 'Vuelve a iniciar sesión.', STALE_REVISION: 'Otro administrador ha cambiado el registro. Recarga y revisa.', OVERLAPPING_SCHEDULE: 'El turno se solapa con otro horario del empleado.', HISTORICAL_SCHEDULE: 'Este turno ya es histórico. Conserva el horario y añade una corrección de asistencia.', SERVER_NOT_CONFIGURED: 'Personal todavía no está habilitado por Master.', INVALID_INPUT: 'Revisa los datos, fechas y horarios.' };
+    const messages = { ACCESS_DENIED: 'No tienes autorización para esta operación.', DENIED: personnelDeniedMessage(typeof window === 'undefined' ? '' : window.location.hostname), STALE_REVISION: 'Otro administrador ha cambiado el registro. Recarga y revisa.', OVERLAPPING_SCHEDULE: 'El turno se solapa con otro horario del empleado.', HISTORICAL_SCHEDULE: 'Este turno ya es histórico. Conserva el horario y añade una corrección de asistencia.', SERVER_NOT_CONFIGURED: 'Personal todavía no está habilitado por Master.', INVALID_INPUT: 'Revisa los datos, fechas y horarios.' };
     throw new Error(messages[result.error] || 'No se pudo completar la operación. Inténtalo de nuevo.');
   }
   return result;

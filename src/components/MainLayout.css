@@ -20,6 +20,11 @@
   min-width: 0;
   overflow-x: auto;
 }
+.shell-module-navigation button { flex: 0 0 auto; border: 0; border-radius: 6px; background: transparent; padding: 8px 5px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #334155; cursor: pointer; }
+.shell-module-navigation button[aria-current] { color: #b91c1c; background: #fef2f2; }
+.shell-context { padding: 12px; display: flex; flex-direction: column; gap: 5px; color: #cbd5e1; font-size: 11px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.shell-context select { width: 100%; min-width: 0; color: white; background: #1e293b; border: 1px solid #475569; border-radius: 6px; padding: 6px; font-size: 12px; }
+.shell-context label { color: #cbd5e1; font-weight: 600; }
 .shell-module-catalog {
   flex: 1;
   flex-wrap: wrap;
@@ -77,7 +82,10 @@
   .shell-launcher { margin-left: 0; }
   .shell-launcher-menu { position: fixed; left: 8px; right: 8px; top: 68px; }
   .shell-workspace { flex-direction: column; }
-  .shell-sidebar { width: 100% !important; flex-direction: row !important; align-items: center; }
+  .shell-sidebar { width: 100% !important; flex-direction: column !important; align-items: stretch; }
+  .shell-context { flex-direction: row; align-items: center; flex-wrap: wrap; padding: 6px; }
+  .shell-context label, .shell-context > span { display: none; }
+  .shell-context select { flex: 1; width: auto; max-width: 50%; }
   .shell-sidebar-heading, .shell-sidebar-toggle { display: none !important; }
   .shell-section-navigation { display: flex; flex: 1; gap: 4px; overflow-x: auto !important; overflow-y: hidden !important; padding: 4px !important; }
   .shell-section-navigation button { width: auto !important; flex: 0 0 auto; margin: 0 !important; padding: 7px !important; }
