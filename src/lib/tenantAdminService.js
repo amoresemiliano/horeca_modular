@@ -12,6 +12,20 @@ export const inspectPermissions = (organizationId, membershipId, unitId) => rpc(
 export const adminMutate = (action, organizationId, payload) => rpc('core_admin_mutate', { action, requested_organization_id: organizationId || null, payload });
 export async function inviteTenantUser(organizationId, email, role) {
   const { data, error } = await supabase.functions.invoke('tenant-user-invite', { body: { organization_id: organizationId, email, role } });
-  if (error || data?.error) throw new Error(data?.error || error.message);
+  if (error || data?.error) {
+    let detail = data?.error || '';
+    if (error?.context && typeof error.context.json === 'function') {
+      try { detail = (await error.context.json())?.error || detail; } catch { /* no readable response */ }
+    }
+    const text = String(detail).toLowerCase();
+    let message = 'No se pudo completar la invitación. Inténtalo de nuevo.';
+    if (/already.*member|existing member/.test(text)) message = 'Este usuario ya pertenece a la organización.';
+    else if (/invalid invitation recipient/.test(text)) message = 'Revisa el correo electrónico del destinatario.';
+    else if (/not authorized|authentication required|provisioning denied/.test(text)) message = 'No tienes autorización para invitar a este usuario.';
+    else if (/delivery failed/.test(text)) message = 'No se pudo entregar la invitación. No se creó ninguna membresía.';
+    else if (/pending|membership was not activated/.test(text)) message = 'La invitación está pendiente de revisión por un administrador.';
+    else if (/origin denied/.test(text)) message = 'Las invitaciones solo están disponibles desde un entorno autorizado.';
+    throw new Error(message);
+  }
   return data;
 }

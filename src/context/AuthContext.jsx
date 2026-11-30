@@ -439,6 +439,14 @@ export function AuthProvider({ children }) {
     return data;
   };
 
+  const updateDisplayName = async (name) => {
+    const displayName = name.trim();
+    if (!displayName || displayName.length > 120) throw new Error('Indica un nombre de hasta 120 caracteres.');
+    const { data, error } = await supabase.auth.updateUser({ data: { display_name: displayName } });
+    if (error) throw new Error('No se pudo actualizar el nombre visible.');
+    if (data.user) setUser(data.user);
+  };
+
   const logout = async () => {
     pendingSelection.current = null;
     ++contextRequest.current;
@@ -492,6 +500,7 @@ export function AuthProvider({ children }) {
     loginWithPassword,
     requestPasswordReset,
     updatePassword,
+    updateDisplayName,
     logout,
   };
 
