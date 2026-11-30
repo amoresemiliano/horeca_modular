@@ -19,7 +19,14 @@ export async function inviteTenantUser(organizationId, email, role) {
     }
     const text = String(detail).toLowerCase();
     let message = 'No se pudo completar la invitación. Inténtalo de nuevo.';
-    if (/already.*member|existing member/.test(text)) message = 'Este usuario ya pertenece a la organización.';
+    if (/existing_member|already.*member|existing member/.test(text)) message = 'Este usuario ya pertenece a la organización.';
+    else if (/self_provisioning/.test(text)) message = 'Este es tu usuario actual. Adminístralo desde Usuarios.';
+    else if (/unconfirmed_account/.test(text)) message = 'La cuenta existente aún no ha confirmado su correo electrónico.';
+    else if (/invalid_recipient/.test(text)) message = 'Revisa el correo electrónico del destinatario.';
+    else if (/unauthorized/.test(text)) message = 'No tienes autorización para invitar a este usuario.';
+    else if (/delivery_failed/.test(text)) message = 'No se pudo entregar la invitación. No se creó ninguna membresía.';
+    else if (/pending_completion/.test(text)) message = 'La invitación está pendiente de revisión por un administrador.';
+    else if (/origin_denied/.test(text)) message = 'Las invitaciones solo están disponibles desde un entorno autorizado.';
     else if (/invalid invitation recipient/.test(text)) message = 'Revisa el correo electrónico del destinatario.';
     else if (/not authorized|authentication required|provisioning denied/.test(text)) message = 'No tienes autorización para invitar a este usuario.';
     else if (/delivery failed/.test(text)) message = 'No se pudo entregar la invitación. No se creó ninguna membresía.';

@@ -13,7 +13,7 @@ describe('WP-CORE-003 complete migration chain: embedded PostgreSQL, real roles/
  beforeAll(async()=>{
   db=new PGlite();
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-   CREATE SCHEMA auth; CREATE SCHEMA test_auth; CREATE TABLE test_auth.identities(id uuid PRIMARY KEY);
+   CREATE SCHEMA auth; CREATE SCHEMA test_auth; CREATE TABLE test_auth.identities(id uuid PRIMARY KEY); CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,email_confirmed_at timestamptz);
    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
    GRANT USAGE ON SCHEMA auth TO authenticated,anon;
    CREATE TABLE public.empleados(id integer PRIMARY KEY,name text); INSERT INTO public.empleados VALUES(1,'Preserved legacy row'); GRANT ALL ON public.empleados TO authenticated;`);
@@ -24,6 +24,7 @@ describe('WP-CORE-003 complete migration chain: embedded PostgreSQL, real roles/
   await db.exec('BEGIN');
   for(const id of [owner,user,platform]){
    await db.query('INSERT INTO test_auth.identities VALUES($1)',[id]);
+   await db.query("INSERT INTO auth.users(id,email,email_confirmed_at) VALUES($1,$2,now())",[id,`${id}@example.invalid`]);
    await db.query('INSERT INTO public.eco_user_profiles(id,auth_user_id,display_name) VALUES($1,$1,$2)',[id,'Synthetic']);
   }
   await db.query("INSERT INTO public.eco_organizations(id,code,name) VALUES($1,'A','A'),($2,'B','B')",[org,foreign]);
@@ -209,6 +210,34 @@ describe('WP-CORE-003 complete migration chain: embedded PostgreSQL, real roles/
   await expect(call(platform,'SELECT public.core_complete_invitation($1,$2,$3)',[ticket,owner,'new@example.com'],'service_role')).rejects.toThrow(/Identity mismatch/);
   await db.query('UPDATE public.eco_organization_members SET is_active=false WHERE id=$1',[ownerMember]);
   await expect(call(platform,'SELECT public.core_complete_invitation($1,$2,$3)',[ticket,platform,'new@example.com'],'service_role')).rejects.toThrow(/revoked/);
+ });
+ it('returns member emails only through authorized snapshots and blocks duplicate tickets',async()=>{
+  const snapshot=(await call(owner,'SELECT public.core_admin_snapshot($1,false) result',[org]))[0].result as {members:Record<string,unknown>[]};
+  expect(snapshot.members.find(m=>m.id===userMember)?.email).toBe(`${user}@example.invalid`);
+  expect(JSON.stringify(snapshot.members)).not.toMatch(/encrypted_password|raw_user_meta_data|token/);
+  const users=(await call(owner,"SELECT public.core_admin_read_snapshot($1,'users') result",[org]))[0].result as Record<string,unknown>[];
+  expect(users.find(m=>m.id===userMember)?.email).toBe(`${user}@example.invalid`);
+  await expect(call(user,"SELECT public.core_admin_read_snapshot($1,'users')",[org])).rejects.toThrow(/denied/);
+  await expect(call(user,'SELECT * FROM public.core_auth_identity_by_email($1)',[`${user}@example.invalid`])).rejects.toThrow(/permission denied/);
+  await expect(call(user,'SELECT * FROM public.core_auth_identity_by_email($1)',[`${user}@example.invalid`],'anon')).rejects.toThrow(/permission denied/);
+  const lookup=await call(platform,'SELECT * FROM public.core_auth_identity_by_email($1)',[` ${user.toUpperCase()}@EXAMPLE.INVALID `],'service_role');
+  expect(lookup[0]).toMatchObject({auth_user_id:user,email:`${user}@example.invalid`,email_confirmed:true});
+  const before=Number((await db.query<{n:number}>('SELECT count(*)::int n FROM public.eco_tenant_invitations')).rows[0].n);
+  await db.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({email:`${owner}@example.invalid`})]);
+  await expect(call(owner,'SELECT public.core_prepare_invitation($1,$2,$3)',[org,`${owner}@example.invalid`,'CONSULTANT'])).rejects.toThrow(/Self provisioning denied/);
+  await db.query("SELECT set_config('request.jwt.claims','{}',true)");
+  await expect(call(owner,'SELECT public.core_prepare_invitation($1,$2,$3)',[org,`${user}@example.invalid`,'CONSULTANT'])).rejects.toThrow(/EXISTING_MEMBER/);
+  await db.query('UPDATE public.eco_organization_members SET is_active=false WHERE id=$1',[userMember]);
+  await expect(call(owner,'SELECT public.core_prepare_invitation($1,$2,$3)',[org,`${user}@example.invalid`,'CONSULTANT'])).rejects.toThrow(/EXISTING_MEMBER/);
+  expect(Number((await db.query<{n:number}>('SELECT count(*)::int n FROM public.eco_tenant_invitations')).rows[0].n)).toBe(before);
+  const ticket=(await call(platform,'SELECT public.core_prepare_invitation($1,$2,$3) id',[foreign,`${user}@example.invalid`,'CONSULTANT']))[0].id;
+  expect(ticket).toBeTruthy();
+  const authCount=(await db.query('SELECT id FROM auth.users')).rows.length;
+  const first=(await call(platform,'SELECT public.core_complete_invitation($1,$2,$3) id',[ticket,user,`${user}@example.invalid`],'service_role'))[0].id;
+  const second=(await call(platform,'SELECT public.core_complete_invitation($1,$2,$3) id',[ticket,user,`${user}@example.invalid`],'service_role'))[0].id;
+  expect(second).toBe(first);
+  expect((await db.query('SELECT id FROM auth.users')).rows).toHaveLength(authCount);
+  expect((await db.query('SELECT id FROM public.eco_organization_members WHERE organization_id=$1 AND user_id=$2',[foreign,user])).rows).toHaveLength(1);
  });
  it('trusted invitation completion creates a distinct tenant membership and auditable profile without platform access',async()=>{
   const ticket=(await call(owner,'SELECT public.core_prepare_invitation($1,$2,$3) id',[org,'platform-fixture@example.com','CONSULTANT']))[0].id;

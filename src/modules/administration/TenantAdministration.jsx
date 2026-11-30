@@ -22,11 +22,11 @@ function AdminWorkspace({ platform, organizationId, can, initialPage, embedded, 
   const load = useCallback(async()=>setData(await adminSnapshot(org,platform)),[org,platform]);
   useEffect(()=>{let active=true;setData(null);setMessage('');adminSnapshot(org,platform).then(d=>{if(active)setData(d)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[org,platform]);
   useEffect(()=>{let active=true;setEffective([]);if(memberId&&!platform)inspectPermissions(org,memberId,unitId).then(rows=>{if(active)setEffective(rows)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[org,memberId,unitId,platform,data]);
-  async function run(action) {
+  async function run(action, success='Cambios guardados') {
     setBusy(true);setError('');setMessage('');
     try {
-      await action();
-      setMessage('Cambios guardados');
+      const result = await action();
+      setMessage(typeof success === 'function' ? success(result) : success);
       try { await load(); }
       catch { setError('Los cambios se guardaron, pero no se pudo actualizar la vista. Vuelve a abrir esta sección.'); }
     } catch(e) { setError(e.message); }
@@ -38,15 +38,15 @@ function AdminWorkspace({ platform, organizationId, can, initialPage, embedded, 
   const normalizedEmail = value => String(value || '').trim().toLowerCase();
   // Display names are editable labels and are not proof of an Auth email.
   const memberEmail = member => normalizedEmail(member.email);
-  const existingMember = data?.members.find(m => m.is_active && memberEmail(m) && memberEmail(m) === normalizedEmail(email));
+  const existingMember = data?.members.find(m => memberEmail(m) && memberEmail(m) === normalizedEmail(email));
   const ownEmail = !!email && normalizedEmail(email) === normalizedEmail(user?.email);
-  const missingMemberEmails = data?.members.some(m => m.is_active && !memberEmail(m));
+  const missingMemberEmails = data?.members.some(m => !memberEmail(m));
   function submitInvite(event) {
     event.preventDefault(); setError('');
     if (ownEmail) { setError('Este es tu usuario actual. Adminístralo desde Usuarios.'); return; }
     if (existingMember) { setError(`Este usuario ya pertenece a ${tenant?.name || 'la organización'}.`); return; }
     if (missingMemberEmails) { setError('No se puede comprobar si el correo ya pertenece a esta organización. Contacta con un administrador.'); return; }
-    run(async()=>{await inviteTenantUser(org,email,role);setEmail('')});
+    run(async()=>{const result=await inviteTenantUser(org,email,role);setEmail('');return result;}, result => result?.status === 'existing_user_attached' ? `Usuario existente incorporado a ${tenant?.name || 'la organización'}.` : 'Invitación enviada correctamente.');
   }
   return <div className="p-5 space-y-5 max-w-6xl text-sm">
     {embedded ? <h1 className="text-xl font-semibold">{pages[page]}</h1> : platform && initialPage ? <h2 className="text-xl font-semibold">{pages[page]}</h2> : <header className="rounded-xl border border-slate-200 bg-slate-50 p-4"><p className="text-gray-600">{platform?'Vegen Digital · HORECA Modular':tenant?.name}</p><h2 className="text-xl font-semibold">{platform?'Administración de plataforma':'Administración de organización'}</h2><p className="mt-1 text-gray-600">{platform?'Selecciona una organización para revisar su disponibilidad y administración.':'Gestiona la información y el acceso de esta organización.'}</p></header>}
@@ -67,7 +67,7 @@ function AdminWorkspace({ platform, organizationId, can, initialPage, embedded, 
       </>}
       {platform&&page==='lifecycle'&&<section className="space-y-3"><h3 className="font-semibold">Ciclo de vida del tenant</h3><p>Desactivar el tenant suspende el acceso de sus miembros. Conserva sus datos.</p><button disabled={busy} className={input} onClick={()=>mutate('tenant.active',{active:!tenant.is_active})}>{tenant.is_active?'Desactivar tenant':'Activar tenant'}</button></section>}
       {platform&&page==='modules'&&<section><h3 className="font-semibold">Módulos disponibles para la organización</h3><p>Habilitar un módulo no concede permisos a sus usuarios.</p><div className="grid sm:grid-cols-3 gap-3 mt-3">{Object.entries(modules).map(([key,label])=><label key={key}><input type="checkbox" disabled={busy} checked={data.entitlements.some(e=>e.module_key===key&&e.is_enabled)} onChange={e=>mutate('entitlement.set',{module:key,enabled:e.target.checked})}/> {label}</label>)}</div></section>}
-      {page==='users'&&<section><h3 className="font-semibold">Miembros existentes</h3>{data.members.length ? <ul>{data.members.map(m=><li key={m.id}>{m.display_name || 'Usuario'} · {m.role_code || 'Sin rol'} · {m.is_active?'Activo':'Inactivo'}</li>)}</ul> : <p>No hay miembros.</p>}</section>}
+      {page==='users'&&<section><h3 className="font-semibold">Miembros existentes</h3>{data.members.length ? <ul>{data.members.map(m=><li key={m.id}>{m.display_name || 'Usuario'} · {m.email || 'Correo no disponible'} · {m.role_code || 'Sin rol'} · {m.is_active?'Activo':'Inactivo'}</li>)}</ul> : <p>No hay miembros.</p>}</section>}
       {page==='users'&&(platform||(can('membership.users.invite')&&canAssign))&&<section className="space-y-3"><h3 className="font-semibold">Invitar nuevo usuario</h3><form className="flex gap-2 flex-wrap items-end" onSubmit={submitInvite}><label>Correo electrónico<input type="email" required className={'block '+input} value={email} onChange={e=>{setEmail(e.target.value);setError('')}}/></label><label>Rol inicial<select className={'block '+input} value={role} onChange={e=>setRole(e.target.value)}>{data.roles.map(r=><option key={r.id} value={r.code}>{r.name}</option>)}</select></label><button disabled={busy} className={input}>Enviar invitación segura</button></form>{existingMember && !ownEmail && <div><p>Este usuario ya pertenece a {tenant.name}.</p><button className={input} onClick={()=>setMemberId(existingMember.id)}>Administrar usuario</button></div>}<p>El destinatario configura su acceso mediante un enlace. Después, un administrador del tenant puede aplicar un perfil de acceso.</p></section>}
       {['users','access','scope'].includes(page)&&<section className="space-y-3"><h3 className="font-semibold">Usuario a administrar</h3><select aria-label="Usuario a administrar" className={input} value={memberId} onChange={e=>{setMemberId(e.target.value);setUnitId('')}}><option value="">Seleccionar usuario</option>{data.members.map(m=><option key={m.id} value={m.id}>{m.display_name||'Usuario'} · {m.role_code} · {m.is_active?'Activo':'Inactivo'}</option>)}</select>{member&&<p>{member.display_name||'Usuario'} · {member.is_active?'Membresía activa':'Membresía inactiva'}</p>}</section>}
       {member&&page==='users'&&<section className="space-y-3">
