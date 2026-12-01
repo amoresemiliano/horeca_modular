@@ -13,6 +13,7 @@ import AdminReadView from '../modules/administration/AdminReadView';
 import RoleGovernance from '../modules/administration/RoleGovernance';
 import { navigationAllowed, banksSectionAllowed, visibleModules, personnelTabAllowed } from '../application/tenancy/accessNavigation';
 import { useState, useEffect, useRef } from 'react';
+import { LayoutDashboard, Landmark, ShoppingCart, ChartNoAxesCombined, Boxes, CookingPot, ShoppingBasket, Factory, Users, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import platformLogo from '../assets/vegen-digital.png';
 import './MainLayout.css';
@@ -42,6 +43,7 @@ const GRUPOS = {
   sistema:     { label: 'Sistema',      color: '#6B7280' },
 };
 const MODULE_DESCRIPTIONS = { Bancos:'Consulta movimientos y clasifica tus operaciones.', Ventas:'Sigue la actividad comercial.', KPI:'Consulta indicadores del negocio.', Inventario:'Controla existencias y movimientos.', Escandallos:'Gestiona recetas y costes.', Compras:'Organiza pedidos y proveedores.', Producción:'Consulta y registra la producción.', Personal:'Gestiona el equipo y sus jornadas.', Predicción:'Consulta previsiones de la operación.' };
+const MODULE_ICONS = { Dashboard: LayoutDashboard, Bancos: Landmark, Ventas: ShoppingCart, KPI: ChartNoAxesCombined, Inventario: Boxes, Escandallos: CookingPot, Compras: ShoppingBasket, Producción: Factory, Personal: Users, Predicción: Sparkles };
 
 const NAV_KEY = 'horeca.shell.navigation';
 function readNavigation() {
@@ -227,8 +229,10 @@ const MainLayout = ({ user: propsUser }) => {
           <div style={{display:"flex",alignItems:"center",flexShrink:0}}><img src={platformLogo} alt="Vegen Digital" style={{width:82,height:36,objectFit:'cover'}}/></div>
 
           <nav aria-label="Módulos operativos" className="shell-module-navigation">
-            {Object.entries(MODULOS).filter(([key, mod]) => mod.group !== 'sistema' && modulosPermitidos.includes(key)).map(([key, mod]) =>
-              <button key={key} aria-current={moduloActivo === key ? 'page' : undefined} onClick={() => cambiarModulo(key)}>{mod.label}</button>)}
+            {Object.entries(MODULOS).filter(([key, mod]) => mod.group !== 'sistema' && modulosPermitidos.includes(key)).map(([key, mod]) => {
+              const Icon = MODULE_ICONS[key];
+              return <button key={key} aria-current={moduloActivo === key ? 'page' : undefined} onClick={() => cambiarModulo(key)}><Icon size={15} aria-hidden="true" /> {mod.label}</button>;
+            })}
           </nav>
         </div>
 
