@@ -31,7 +31,7 @@ const MODULOS = {
   Personal:    { icon: '👤', label: 'Personal',     tabs: ['Hoy', 'Asistencia', 'Horarios', 'Empleados', 'Fichaje'],                     group: 'rrhh'       },
   Predicción:  { icon: '🔮', label: 'Predicción',   tabs: ['Carga', 'Stock', 'Predicciones'],                                       group: 'analytics' },
   PlatformAdmin: { icon: '⚙', label: 'Plataforma', tabs: ['Tenants', 'Módulos', 'Roles y permisos', 'Usuarios', 'Auditoría'], group: 'sistema' },
-  Config:      { icon: '⚙',  label: 'Organización', tabs: ['Información', 'Usuarios', 'Auditoría', 'Perfil'], group: 'sistema' },
+  Config:      { icon: '⚙',  label: 'Organización', tabs: ['Información', 'Unidades', 'Usuarios', 'Auditoría', 'Perfil'], group: 'sistema' },
 };
 
 const GRUPOS = {
@@ -75,7 +75,7 @@ const renderModulo = (modulo, tab, user, onPersonnelNavigate, adminContext) => {
       if (tab === 'Perfil') return <ConfigurationHome profileOnly />;
       if (tab === 'Usuarios' && !adminContext.manage) return <AdminReadView organizationId={adminContext.organizationId} section="users" />;
       if (tab === 'Auditoría' && !adminContext.manage) return <AdminReadView organizationId={adminContext.organizationId} section="audit" />;
-      return <div className="shell-admin"><TenantAdministration key={tab} initialPage={{Información:'general', Usuarios:'users', Auditoría:'audit'}[tab]} embedded /></div>;
+      return <div className="shell-admin"><TenantAdministration key={tab} initialPage={{Información:'general', Unidades:'units', Usuarios:'users', Auditoría:'audit'}[tab]} embedded /></div>;
     case 'PlatformAdmin':
       if (tab === 'Roles y permisos') return <RoleGovernance />;
       return <div className="shell-admin"><TenantAdministration key={tab} platform initialPage={{Tenants:'tenants', Módulos:'modules', Usuarios:'users', Auditoría:'audit'}[tab]} embedded /></div>;
@@ -117,7 +117,7 @@ const MainLayout = ({ user: propsUser }) => {
   const [sidebarOpen,       setSidebarOpen]        = useState(true);
   const modulosPermitidos = visibleModules(Object.keys(MODULOS), can, isModuleEnabled, platformCan, navigationScope);
   if (activeOrganization && !modulosPermitidos.includes('Dashboard')) modulosPermitidos.unshift('Dashboard');
-  const tenantManage = ['membership.users.invite','membership.roles.assign','membership.users.remove','org.config.write'].some(code => can(code));
+  const tenantManage = ['membership.users.invite','membership.roles.assign','membership.users.remove','org.config.write','opunit.manage'].some(code => can(code)) || platformCan('platform.tenants.provision');
   const permittedTabs = mod => {
     if (mod === 'Config') return MODULOS[mod].tabs.filter(tab => tab === 'Perfil' || !!activeOrganization && (tenantManage || tab === 'Usuarios' && can('org.users.view') || tab === 'Auditoría' && can('org.audit.view')));
     return !activeOrganization && platformCan('platform.tenants.provision') ? MODULOS[mod].tabs : MODULOS[mod].tabs.filter(tab => (mod !== 'Bancos' || banksSectionAllowed(tab, can)) && (mod !== 'Personal' || personnelTabAllowed(tab, can)));

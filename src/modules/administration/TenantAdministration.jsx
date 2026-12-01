@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { adminSnapshot, adminMutate, inviteTenantUser, inspectPermissions } from '../../lib/tenantAdminService';
+import { adminSnapshot, adminMutate, inviteTenantUser, inspectPermissions, manageOperationalUnit, unitAdminSnapshot } from '../../lib/tenantAdminService';
 import { ACCESS_PRESETS, VISIBLE_PRESETS, permissionGroup, explainPermission } from '../../application/tenancy/accessNavigation';
 import TenantDetailsForm from './TenantDetailsForm';
 import AccessAudit from './AccessAudit';
@@ -8,19 +8,36 @@ import AccessAudit from './AccessAudit';
 const modules = {bancos:'Bancos',ventas:'Ventas',compras:'Compras',inventario:'Inventario',produccion:'Producción',escandallos:'Escandallos',personal:'Personal',reporting:'Informes',prediccion:'Predicción',documentos:'Documentos',integraciones:'Integraciones'};
 const input = 'border rounded p-2 bg-white';
 const platformPages = {tenants:'Tenants',lifecycle:'Ciclo de vida',modules:'Módulos y disponibilidad',users:'Usuarios e invitaciones',audit:'Auditoría'};
-const tenantPages = {general:'Información general',users:'Usuarios y membresías',access:'Perfiles y permisos',scope:'Alcance operativo',audit:'Auditoría'};
+const tenantPages = {general:'Información general',units:'Unidades',users:'Usuarios y membresías',access:'Perfiles y permisos',scope:'Alcance operativo',audit:'Auditoría'};
 export default function TenantAdministration({ platform = false, initialPage, embedded = false }) {
-  const { organizationId, can, platformCan, user } = useAuth();
-  const allowed = platform ? platformCan('platform.tenants.provision') : ['membership.users.invite','membership.roles.assign','membership.users.remove','org.config.write'].some(c => can(c));
-  return allowed ? <AdminWorkspace key={((platform ? 'platform' : organizationId) || 'none') + ':' + (initialPage || '')} platform={platform} organizationId={organizationId} can={can} initialPage={initialPage} embedded={embedded} user={user} /> : <p role="alert">Administración no autorizada.</p>;
+  const { organizationId, can, platformCan, user, refreshAccess } = useAuth();
+  const platformAdmin = platformCan('platform.tenants.provision');
+  const allowed = platform ? platformAdmin : platformAdmin || ['membership.users.invite','membership.roles.assign','membership.users.remove','org.config.write','opunit.manage'].some(c => can(c));
+  return allowed ? <AdminWorkspace key={((platform ? 'platform' : organizationId) || 'none') + ':' + (initialPage || '')} platform={platform} platformAdmin={platformAdmin} organizationId={organizationId} can={can} initialPage={initialPage} embedded={embedded} user={user} refreshAccess={refreshAccess} /> : <p role="alert">Administración no autorizada.</p>;
 }
-function AdminWorkspace({ platform, organizationId, can, initialPage, embedded, user }) {
+
+function UnitAdministration({ units, tenant, disabled, onSave }) {
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(null);
+  const edit = unit => { setEditing(unit?.id || null); setForm({name:unit?.name || '',code:unit?.code || '',timezone:unit?.timezone || tenant.timezone || '',is_active:unit?.is_active ?? true}); };
+  return <section className="space-y-3"><button disabled={disabled} className={input} onClick={()=>edit(null)}>Nueva unidad</button>
+    <ul>{units.map(unit=><li key={unit.id} className="border-b py-2">{unit.name} · {unit.code} · {unit.timezone || tenant.timezone} · {unit.is_active?'Activa':'Inactiva'} <button disabled={disabled} className={input} onClick={()=>edit(unit)}>Editar</button></li>)}</ul>
+    {form && <form className="space-y-3" onSubmit={async e=>{e.preventDefault();if(await onSave(editing,form))setForm(null)}}>
+      <label>Nombre<input required className={'block '+input} value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
+      <label>Código<input required className={'block '+input} value={form.code} onChange={e=>setForm({...form,code:e.target.value})}/></label>
+      <label>Zona horaria<input required className={'block '+input} value={form.timezone} onChange={e=>setForm({...form,timezone:e.target.value})}/></label>
+      <label><input type="checkbox" checked={form.is_active} onChange={e=>setForm({...form,is_active:e.target.checked})}/> Activa</label>
+      <div><button disabled={disabled} className={input}>Guardar</button> <button type="button" className={input} onClick={()=>setForm(null)}>Cancelar</button></div>
+    </form>}
+  </section>;
+}
+function AdminWorkspace({ platform, platformAdmin, organizationId, can, initialPage, embedded, user, refreshAccess }) {
   const [org,setOrg] = useState(platform ? '' : organizationId), [page,setPage] = useState(initialPage || (platform?'tenants':'general'));
   const [data,setData] = useState(null), [memberId,setMemberId] = useState(''), [unitId,setUnitId] = useState('');
   const [effective,setEffective] = useState([]), [error,setError] = useState(''), [message,setMessage] = useState(''), [busy,setBusy] = useState(false);
   const [email,setEmail] = useState(''), [role,setRole] = useState('CONSULTANT'), [preset,setPreset] = useState('BANKS_IMPORT_OPERATOR');
-  const load = useCallback(async()=>setData(await adminSnapshot(org,platform)),[org,platform]);
-  useEffect(()=>{let active=true;setData(null);setMessage('');adminSnapshot(org,platform).then(d=>{if(active)setData(d)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[org,platform]);
+  const load = useCallback(async()=>setData(await (initialPage === 'units' ? unitAdminSnapshot(org) : adminSnapshot(org,platform))),[org,platform,initialPage]);
+  useEffect(()=>{let active=true;setData(null);setMessage('');(initialPage === 'units' ? unitAdminSnapshot(org) : adminSnapshot(org,platform)).then(d=>{if(active)setData(d)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[org,platform,initialPage]);
   useEffect(()=>{let active=true;setEffective([]);if(memberId&&!platform)inspectPermissions(org,memberId,unitId).then(rows=>{if(active)setEffective(rows)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[org,memberId,unitId,platform,data]);
   async function run(action, success='Cambios guardados') {
     setBusy(true);setError('');setMessage('');
@@ -29,18 +46,19 @@ function AdminWorkspace({ platform, organizationId, can, initialPage, embedded, 
       setMessage(typeof success === 'function' ? success(result) : success);
       try { await load(); }
       catch { setError('Los cambios se guardaron, pero no se pudo actualizar la vista. Vuelve a abrir esta sección.'); }
-    } catch(e) { setError(e.message); }
+      return true;
+    } catch(e) { setError(e.message); return false; }
     finally { setBusy(false); }
   }
   const mutate=(action,payload)=>run(()=>adminMutate(action,org,payload));
-  const member=data?.members.find(m=>m.id===memberId), tenant=data?.organizations.find(o=>o.id===org);
+  const member=data?.members?.find(m=>m.id===memberId), tenant=data?.organizations.find(o=>o.id===org);
   const canAssign=!platform&&can('membership.roles.assign'), pages=platform?platformPages:tenantPages;
   const normalizedEmail = value => String(value || '').trim().toLowerCase();
   // Display names are editable labels and are not proof of an Auth email.
   const memberEmail = member => normalizedEmail(member.email);
-  const existingMember = data?.members.find(m => memberEmail(m) && memberEmail(m) === normalizedEmail(email));
+  const existingMember = data?.members?.find(m => memberEmail(m) && memberEmail(m) === normalizedEmail(email));
   const ownEmail = !!email && normalizedEmail(email) === normalizedEmail(user?.email);
-  const missingMemberEmails = data?.members.some(m => !memberEmail(m));
+  const missingMemberEmails = data?.members?.some(m => !memberEmail(m));
   function submitInvite(event) {
     event.preventDefault(); setError('');
     if (ownEmail) { setError('Este es tu usuario actual. Adminístralo desde Usuarios.'); return; }
@@ -65,6 +83,7 @@ function AdminWorkspace({ platform, organizationId, can, initialPage, embedded, 
         <TenantDetailsForm key={tenant.id+tenant.updated_at} tenant={tenant} disabled={busy||(!platform&&!can('org.config.write'))} onSave={values=>mutate('tenant.update',values)}/>
         {!platform&&<section><h3 className="font-semibold">Módulos disponibles</h3><p>{Object.entries(modules).filter(([key])=>data.entitlements.some(e=>e.module_key===key&&e.is_enabled)).map(([,label])=>label).join(', ')||'Ninguno'}</p><p>La disponibilidad comercial se gestiona desde Vegen Digital. Cada usuario necesita además sus permisos.</p></section>}
       </>}
+      {page==='units' && <UnitAdministration units={data.units} tenant={tenant} disabled={busy || !(platformAdmin || can('opunit.manage'))} onSave={(id,values)=>run(async()=>{await manageOperationalUnit(org,id,values);await refreshAccess();})} />}
       {platform&&page==='lifecycle'&&<section className="space-y-3"><h3 className="font-semibold">Ciclo de vida del tenant</h3><p>Desactivar el tenant suspende el acceso de sus miembros. Conserva sus datos.</p><button disabled={busy} className={input} onClick={()=>mutate('tenant.active',{active:!tenant.is_active})}>{tenant.is_active?'Desactivar tenant':'Activar tenant'}</button></section>}
       {platform&&page==='modules'&&<section><h3 className="font-semibold">Módulos disponibles para la organización</h3><p>Habilitar un módulo no concede permisos a sus usuarios.</p><div className="grid sm:grid-cols-3 gap-3 mt-3">{Object.entries(modules).map(([key,label])=><label key={key}><input type="checkbox" disabled={busy} checked={data.entitlements.some(e=>e.module_key===key&&e.is_enabled)} onChange={e=>mutate('entitlement.set',{module:key,enabled:e.target.checked})}/> {label}</label>)}</div></section>}
       {page==='users'&&<section><h3 className="font-semibold">Miembros existentes</h3>{data.members.length ? <ul>{data.members.map(m=><li key={m.id}>{m.display_name || 'Usuario'} · {m.email || 'Correo no disponible'} · {m.role_code || 'Sin rol'} · {m.is_active?'Activo':'Inactivo'}</li>)}</ul> : <p>No hay miembros.</p>}</section>}

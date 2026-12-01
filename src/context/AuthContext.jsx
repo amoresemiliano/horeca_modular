@@ -248,10 +248,16 @@ export function AuthProvider({ children }) {
         resolvedUnits = units;
         resolvedCaps = decisions;
         resolvedEntitlements = entData || [];
+      } else if (selectedOrg && platformAllowed === true) {
+        // Platform administrators can select unit context without gaining tenant capabilities.
+        const { data: unitSnapshot, error: unitSnapshotError } = await supabase.rpc('core_unit_admin_snapshot', { org: selectedOrg.id });
+        if (unitSnapshotError) throw unitSnapshotError;
+        resolvedUnits = (unitSnapshot.units || []).filter(unit => unit.is_active).map(({id,name}) => ({id,name}));
+        if (unitId && !resolvedUnits.some(unit => unit.id === unitId)) unitId = null;
       }
       if (request !== contextRequest.current) return;
       const scope = selectedOrg ? 'organization' : platformAllowed === true ? 'platform' : 'organization';
-      const resolved = { userId: authUser.id, organizationId: selectedOrg?.id || null, unitId: activeMem ? unitId : null, navigationScope: scope };
+      const resolved = { userId: authUser.id, organizationId: selectedOrg?.id || null, unitId: unitId || null, navigationScope: scope };
       selectedContext.current = resolved;
       storeContext(resolved);
       setProfile(profData);

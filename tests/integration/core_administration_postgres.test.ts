@@ -44,6 +44,21 @@ describe('WP-CORE-003 complete migration chain: embedded PostgreSQL, real roles/
  const mutate=(actor:string,action:string,payload:object,organization=org)=>call(actor,'SELECT public.core_admin_mutate($1,$2,$3::jsonb) result',[action,organization,JSON.stringify(payload)]);
  const allowed=async(actor:string,code:string,organization=org)=>(await call(actor,'SELECT public.can_execute_capability_for_org($1,$2) allowed',[organization,code]))[0].allowed;
  const preset=(key:string)=>mutate(owner,'member.preset',{membership_id:userMember,preset:key});
+ it('supports Argentine tenants and authorizes unit management without cross-tenant writes',async()=>{
+  const created=(await mutate(platform,'tenant.create',{name:'Synthetic Argentina',code:'AR-TEST',country_code:'AR',currency:'ARS',timezone:'America/Argentina/Cordoba',tax_id_type:'CUIT'},org))[0].result as {organization_id:string};
+  const ar=created.organization_id;
+  const payload={name:'Synthetic unit',code:'UNIT',timezone:'America/Argentina/Cordoba',is_active:true};
+  const unitCall=(actor:string,organization:string,id:string|null,body:object)=>call(actor,'SELECT public.core_manage_operational_unit($1,$2,$3::jsonb) result',[organization,id,JSON.stringify(body)]);
+  await expect(unitCall(user,ar,null,payload)).rejects.toThrow(/denied/);
+  await expect(unitCall(owner,ar,null,payload)).rejects.toThrow(/denied/);
+  const result=(await unitCall(platform,ar,null,payload))[0].result as {id:string};
+  await expect(unitCall(platform,org,result.id,payload)).rejects.toThrow(/unavailable/);
+  await expect(unitCall(platform,ar,result.id,{...payload,timezone:'Invalid/Zone'})).rejects.toThrow(/timezone/);
+  await unitCall(platform,ar,result.id,{...payload,name:'Edited',is_active:false});
+  const stored=await db.query<{name:string,is_active:boolean}>('SELECT name,is_active FROM public.eco_operational_units WHERE id=$1',[result.id]);
+  expect(stored.rows[0]).toEqual({name:'Edited',is_active:false});
+  await unitCall(owner,org,null,payload);
+ });
  it('governs custom tenant roles atomically and preserves reserved roles and assignment invariants',async()=>{
   const command=async(actor:string,action:string,id:string|null,payload:object)=>(await call(actor,'SELECT public.core_role_admin_command($1,$2,$3::jsonb) result',[action,id,JSON.stringify(payload)]))[0].result as {id:string};
   const payload={code:'TEST_GOVERNED',name:'Synthetic role',description:'Test',capabilities:['org.users.view','personnel.schedules.view']};

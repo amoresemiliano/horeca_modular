@@ -6,7 +6,7 @@ export const MODULE_ACCESS = {
   Compras: ['compras', 'purchases.order.create', 'purchases.invoices.manage'], 'Producción': ['produccion', 'production.view', 'production.batch.log', 'production.waste.log'],
   Personal: ['personal', 'personnel.employees.view', 'personnel.attendance.view', 'personnel.schedules.view', 'personnel.employees.manage'], 'Predicción': ['prediccion', 'reporting.operational.view'],
 };
-export const TENANT_ADMIN_CAPS = ['membership.users.invite', 'membership.roles.assign', 'membership.users.remove', 'org.config.write'];
+export const TENANT_ADMIN_CAPS = ['membership.users.invite', 'membership.roles.assign', 'membership.users.remove', 'org.config.write', 'opunit.manage'];
 export const TENANT_READ_CAPS = ['org.users.view', 'org.roles.view', 'org.audit.view'];
 export function personnelTabAllowed(tab, can) {
   const cap = { Hoy:'personnel.attendance.view', Asistencia:'personnel.attendance.view', Horarios:'personnel.schedules.view', Empleados:'personnel.employees.view', Fichaje:'personnel.employees.manage' }[tab];
