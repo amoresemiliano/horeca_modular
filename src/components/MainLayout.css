@@ -20,8 +20,8 @@
   min-width: 0;
   overflow-x: auto;
 }
-.shell-module-navigation button { flex: 0 0 auto; border: 0; border-radius: 6px; background: transparent; padding: 8px 5px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #334155; cursor: pointer; }
-.shell-module-navigation button[aria-current] { color: #b91c1c; background: #fef2f2; }
+.shell-module-navigation button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: 6px; background: transparent; padding: 8px 5px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #34445a; cursor: pointer; }
+.shell-module-navigation button[aria-current] { color: #096544; background: #eaf5ef; }
 .shell-context { padding: 12px; display: flex; flex-direction: column; gap: 5px; color: #cbd5e1; font-size: 11px; border-bottom: 1px solid rgba(255,255,255,.1); }
 .shell-context select { width: 100%; min-width: 0; color: white; background: #1e293b; border: 1px solid #475569; border-radius: 6px; padding: 6px; font-size: 12px; }
 .shell-context label { color: #cbd5e1; font-weight: 600; }
@@ -69,6 +69,20 @@
 .shell-finance input:not([type="checkbox"]), .shell-finance select, .shell-admin input:not([type="checkbox"]), .shell-admin select { min-width: 0; height: 36px; padding: 5px 8px; margin: 0; font-size: 13px; font-weight: 400; color: #1f2937; }
 .shell-finance input::placeholder { color: #94a3b8; }
 .shell-finance table { font-size: 12px; }
+.shell-admin input:not([type="checkbox"]), .shell-admin select, .shell-admin textarea { border: 1px solid #dce2e9; border-radius: 10px; background: #fff; min-height: 40px; }
+.shell-admin button, .shell-admin summary { border-color: #dce2e9; border-radius: 10px; color: #34445a; }
+.shell-admin button:hover:not(:disabled) { border-color: #19845c; color: #096544; }
+.shell-admin h1, .shell-admin h2, .shell-admin h3 { color: #17243a; font-family: 'Plus Jakarta Sans', sans-serif; }
+.shell-admin .admin-primary { background: #096544; color: white; border: 1px solid #096544; padding: 10px 14px; }
+.shell-admin .admin-primary:hover:not(:disabled) { background: #19845c; color: white; }
+.shell-admin .admin-list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #e0e5eb; padding: 10px 0; }
+.shell-admin .admin-status { display: inline-block; border-radius: 999px; background: #eaf5ef; color: #096544; padding: 2px 8px; font-size: 11px; }
+.shell-admin .admin-form-group { border: 1px solid #e0e5eb; border-radius: 18px; padding: 16px; }
+.shell-admin .admin-form-group legend { color: #17243a; font-weight: 600; padding: 0 6px; }
+.shell-admin .admin-module { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid #dce2e9; border-radius: 18px; padding: 16px; background: #fafbfc; }
+.shell-admin .admin-users { width: 100%; min-width: 700px; border-collapse: collapse; text-align: left; font-size: 12px; }
+.shell-admin .admin-users th, .shell-admin .admin-users td { padding: 9px 8px; border-bottom: 1px solid #e0e5eb; }
+.shell-admin .admin-users th { color: #5c697a; font-weight: 600; }
 .finance-loading { min-height: 220px; padding: 1rem; border-radius: 12px; background: #f8fafc; color: #64748b; }
 .finance-skeleton-row { height: 28px; border-radius: 6px; background: #f1f5f9; }
 .shell-admin .audit-table { min-width: 680px; }

@@ -4,6 +4,7 @@ const catalogs={accounts,categories:[{id:'food',name:'Alimentos',type:'GASTO'},{
 const neutral=new URL(location.href).searchParams.has('neutral');
 const movement=(id,amount,account,date)=>({id,organization_id:'synthetic-org',fecha:date,descripcion:id==='negative'?'Compra sintética':id==='positive'?'Entrada sintética':'Sugerencia sintética',monto:amount,currency:'EUR',source_account_id:account,source_account:accounts.find(a=>a.id===account),allocations:[{id:'alloc-'+id,monto:amount,economic_type:'UNCLASSIFIED',classification_status:'PENDING',reconciliation_status:'UNMATCHED',notes:'',updated_at:'initial'}]});
 const movements=[movement('negative',-18.5,'a','2026-04-08'),movement('positive',100,'b','2026-05-08'),movement('suggestion',-12,'a','2026-04-09')];
+if(new URL(location.href).searchParams.has('detail-fixture')) { movements[0].descripcion='Concepto sintético muy largo para comprobar el truncamiento en la tabla · Detalle sintético completo que debe aparecer en el título y en el diálogo'; movements[0].external_reference='REF-SINTETICA'; }
 if(!neutral)Object.assign(movements[2].allocations[0],{economic_type:'OPERATING_EXPENSE',classification_status:'SUGGESTED',category_id:'food',subcategory_id:'fresh',counterparty_id:'party'});
 const dense=new URL(location.href).searchParams.has('dense');
 const candidates=[];

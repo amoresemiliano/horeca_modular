@@ -1,0 +1,5 @@
+.finance-movement-row { cursor: pointer; }
+.finance-movement-row td { overflow: hidden; }
+.finance-cell-ellipsis, .finance-row-trigger { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finance-row-trigger { border: 0; padding: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.finance-row-trigger:focus-visible, .finance-cell-ellipsis:focus-visible { outline: 2px solid #19845c; outline-offset: 2px; }

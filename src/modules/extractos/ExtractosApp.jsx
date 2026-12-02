@@ -16,6 +16,7 @@ import RuleModal from './RuleModal';
 import FinanceDialog from './FinanceDialog';
 import ExtractosResumen from './ExtractosResumen';
 import FinanceMovementRow from './FinanceMovementRow';
+import MovementDetail from './MovementDetail';
 import FinanceFilters from './FinanceFilters';
 import { emptyFilters, filterMovements } from './workflow';
 import ExtractosGraficas, { currencyAmount } from './ExtractosGraficas';
@@ -43,6 +44,7 @@ function FinanceWorkspace({ tabActiva }) {
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [importOpen, setImportOpen] = useState(false), [catalogOpen, setCatalogOpen] = useState(false);
   const [classificationMovement, setClassificationMovement] = useState(null), [split, setSplit] = useState(null);
+  const [detailMovement, setDetailMovement] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(false), [ruleExample, setRuleExample] = useState(null);
   const [initialTable] = useState(restoredTableState);
   const [filters, setFilters] = useState(() => tabActiva === 'Consolidado' ? initialTable.filters : emptyFilters()), [reviewFromSummary, setReviewFromSummary] = useState(false);
@@ -84,7 +86,7 @@ function FinanceWorkspace({ tabActiva }) {
     window.history.replaceState(window.history.state, '', url);
   }, [tabActiva,page,pageSize,filters.account,filters.month,filters.status]);
   useEffect(() => {
-    setImportOpen(false); setCatalogOpen(false); setClassificationMovement(null); setSplit(null); setRulesOpen(false);
+    setImportOpen(false); setCatalogOpen(false); setClassificationMovement(null); setDetailMovement(null); setSplit(null); setRulesOpen(false);
     setTransfersOpen(false); setCandidates([]); setCandidatesLoaded(false); setSelected([]); setConfirmOpen(false);
     catalogCache.current = null; setMovements([]); setCatalogs(emptyCatalogs); setMessage(''); setHistory(null); setTransferMovements([]); setSettlementReview(false);
   }, [organizationId]);
@@ -125,7 +127,7 @@ function FinanceWorkspace({ tabActiva }) {
     {message && <p role="status" className="text-sm text-emerald-800">{message}</p>}
     <FinanceFilters value={filters} onChange={changeFilters} catalogs={catalogs} movements={movements} />
     <div className="border border-gray-200 rounded-xl bg-white overflow-x-auto"><table className="w-full table-fixed text-sm min-w-[880px]"><thead className="bg-gray-50"><tr>{['Fecha', 'Concepto', 'Detalle', 'Importe', 'Clasificación', 'Proveedor', 'Acciones'].map((label, i) => <th key={label} className={'px-2 py-2 text-left ' + (i === 0 ? 'w-24' : i === 3 ? 'w-28' : i === 6 ? 'w-[108px]' : '')}>{label}</th>)}</tr></thead><tbody>
-      {pagination.rows.map(m => <FinanceMovementRow key={m.id + ':' + m.allocations.map(a => a.updated_at).join(':')} movement={m} suggestion={assistance.suggestions.get(m.id)} catalogs={catalogs} editable={editable} canRules={false} hideDenied onEdit={setClassificationMovement} onRule={movement => { setRuleExample(movement); setRulesOpen(true); }} onSplit={setSplit} />)}
+      {pagination.rows.map(m => <FinanceMovementRow key={m.id + ':' + m.allocations.map(a => a.updated_at).join(':')} movement={m} suggestion={assistance.suggestions.get(m.id)} catalogs={catalogs} editable={editable} canRules={false} hideDenied onDetail={setDetailMovement} onEdit={setClassificationMovement} onRule={movement => { setRuleExample(movement); setRulesOpen(true); }} onSplit={setSplit} />)}
       {!visible.length && (loading ? Array.from({length:5},(_,index)=><tr key={index} aria-hidden="true"><td colSpan={7} className="px-3 py-2"><div className="finance-skeleton-row" /></td></tr>) : <tr><td colSpan={7} className="p-8 text-center text-gray-500">No hay movimientos con estos filtros.</td></tr>)}
     </tbody></table></div>
     <FinancePagination pagination={pagination} onPage={setPage} onSize={size=>{setPageSize(size);setPage(1);setSelected([]);}} />
@@ -139,6 +141,7 @@ function FinanceWorkspace({ tabActiva }) {
       <button disabled={!reviewed.length || !editable || busy} onClick={() => setConfirmOpen(true)} className="border border-gray-200 rounded px-3 py-1.5">Revisar selección ({reviewed.length})</button>
     </section>}
     </section>}
+    {detailMovement && <MovementDetail movement={detailMovement} onClose={()=>setDetailMovement(null)} />}
     {catalogOpen && <FinanceCatalogModal orgId={organizationId} catalogs={catalogs} canAccounts={manageAccounts} canClassify={manageCategories} canCounterparties={manageParties} onClose={() => setCatalogOpen(false)} onSaved={refreshCatalogs} />}
     {classificationMovement && <ClassificationModal key={classificationMovement.id} movement={classificationMovement} suggestion={assistance.suggestions.get(classificationMovement.id)} onDismissSuggestion={id=>setDismissed(prev=>new Set([...prev,id]))} catalogs={catalogs} orgId={organizationId} onClose={() => setClassificationMovement(null)} onSaved={refreshCatalogs} />}
     <ImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} onImportCompleted={handleImportCompleted} />
