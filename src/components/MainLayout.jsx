@@ -115,7 +115,7 @@ const MainLayout = ({ user: propsUser }) => {
   const [banksVisited, setBanksVisited] = useState(() => initialNavigation.module === 'Bancos');
   const [banksTab, setBanksTab] = useState(() => initialNavigation.module === 'Bancos' ? initialNavigation.section || 'Consolidado' : 'Consolidado');
   const [sidebarOpen,       setSidebarOpen]        = useState(true);
-  const modulosPermitidos = visibleModules(Object.keys(MODULOS), can, isModuleEnabled, platformCan, navigationScope);
+  const modulosPermitidos = visibleModules(Object.keys(MODULOS), can, isModuleEnabled, platformCan, activeOrganization ? 'organization' : navigationScope);
   if (activeOrganization && !modulosPermitidos.includes('Dashboard')) modulosPermitidos.unshift('Dashboard');
   const tenantManage = ['membership.users.invite','membership.roles.assign','membership.users.remove','org.config.write','opunit.manage'].some(code => can(code)) || platformCan('platform.tenants.provision');
   const permittedTabs = mod => {
@@ -229,7 +229,7 @@ const MainLayout = ({ user: propsUser }) => {
           <div style={{display:"flex",alignItems:"center",flexShrink:0}}><img src={platformLogo} alt="Vegen Digital" style={{width:82,height:36,objectFit:'cover'}}/></div>
 
           <nav aria-label="Módulos operativos" className="shell-module-navigation">
-            {Object.entries(MODULOS).filter(([key, mod]) => mod.group !== 'sistema' && modulosPermitidos.includes(key)).map(([key, mod]) => {
+            {Object.entries(MODULOS).filter(([key, mod]) => activeOrganization && mod.group !== 'sistema' && modulosPermitidos.includes(key)).map(([key, mod]) => {
               const Icon = MODULE_ICONS[key];
               return <button key={key} aria-current={moduloActivo === key ? 'page' : undefined} onClick={() => cambiarModulo(key)}><Icon size={15} aria-hidden="true" /> {mod.label}</button>;
             })}
@@ -328,7 +328,8 @@ const MainLayout = ({ user: propsUser }) => {
             </select>
             <span>{activeOrganization ? (role || activeOrganization.role || 'Organización') : 'Plataforma'}</span>
           </div>
-          {platformCan('platform.tenants.provision') && <nav aria-label="Plataforma" className="shell-destinations"><strong>Plataforma</strong>{MODULOS.PlatformAdmin.tabs.map(tab => <button key={tab} aria-current={moduloActivo === 'PlatformAdmin' && tabActiva === tab ? 'page' : undefined} onClick={() => abrirAdministracion('PlatformAdmin', tab)}>{tab}</button>)}</nav>}
+          {platformCan('platform.tenants.provision') && !activeOrganization && <nav aria-label="Plataforma" className="shell-destinations"><strong>Plataforma</strong>{MODULOS.PlatformAdmin.tabs.map(tab => <button key={tab} aria-current={moduloActivo === 'PlatformAdmin' && tabActiva === tab ? 'page' : undefined} onClick={() => abrirAdministracion('PlatformAdmin', tab)}>{tab}</button>)}</nav>}
+          {platformCan('platform.tenants.provision') && activeOrganization && <div className="shell-destinations"><button onClick={()=>{writeNavigation('PlatformAdmin','Tenants');setModuloActivo('PlatformAdmin');setTabActiva('Tenants');switchOrganization('');}}>← Volver a Plataforma</button></div>}
           {activeOrganization && modulosPermitidos.includes('Config') && <nav aria-label="Organización" className="shell-destinations"><strong>Organización</strong>{permittedTabs('Config').filter(tab => tab !== 'Perfil').map(tab => <button key={tab} aria-current={moduloActivo === 'Config' && tabActiva === tab ? 'page' : undefined} onClick={() => abrirAdministracion('Config', tab)}>{tab}</button>)}</nav>}
           {/* Módulo header */}
           <div className="shell-sidebar-heading" style={{

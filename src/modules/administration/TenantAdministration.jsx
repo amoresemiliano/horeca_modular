@@ -75,7 +75,7 @@ function AdminWorkspace({ platform, platformAdmin, organizationId, can, initialP
     {(message||busy)&&<div role="status" aria-live="polite" aria-atomic="true" className="rounded bg-emerald-50 p-2">{message ? <p className="font-semibold text-emerald-800">✓ {message}</p> : <p>Guardando cambios…</p>}</div>}
     {platform&&<label className="block">Tenant a administrar <select aria-label="Tenant" disabled={busy} className={input} value={org} onChange={e=>{setOrg(e.target.value);setMemberId('');setUnitId('');setError('')}}><option value="">Seleccionar tenant</option>{data?.organizations.map(o=><option key={o.id} value={o.id}>{o.name} · {o.is_active?'Activo':'Inactivo'}</option>)}</select></label>}
     {!data&&<p role="status">Cargando administración…</p>}
-    {platform&&page==='tenants'&&<details><summary className="admin-primary inline-block cursor-pointer">+ Nuevo tenant</summary><TenantDetailsForm disabled={busy} onSave={values=>run(async()=>{const r=await adminMutate('tenant.create',null,values);setOrg(r.organization_id)})}/></details>}
+    {platform&&page==='tenants'&&<details className="admin-create-organization"><summary className="admin-primary inline-block cursor-pointer">+ Nueva organización</summary><TenantDetailsForm disabled={busy} onSave={values=>run(async()=>{const r=await adminMutate('tenant.create',null,values);setOrg(r.organization_id)})}/></details>}
     {!org&&data&&<p>Selecciona un tenant para consultar su información y administrarlo.</p>}
     {tenant&&data&&<>
       <section className="bg-gray-50 rounded p-3"><h3 className="font-semibold">{tenant.name}</h3><p>{tenant.trade_name} · {tenant.country_code} · {tenant.currency} · {tenant.timezone}</p><p>{tenant.is_active?'Activo':'Inactivo'}</p></section>

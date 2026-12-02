@@ -78,6 +78,8 @@
 .shell-admin .admin-list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #e0e5eb; padding: 10px 0; }
 .shell-admin .admin-status { display: inline-block; border-radius: 999px; background: #eaf5ef; color: #096544; padding: 2px 8px; font-size: 11px; }
 .shell-admin .admin-form-group { border: 1px solid #e0e5eb; border-radius: 18px; padding: 16px; }
+.shell-admin .admin-create-organization { margin-top: 20px; }
+.shell-admin .admin-create-organization form { margin-top: 16px; }
 .shell-admin .admin-form-group legend { color: #17243a; font-weight: 600; padding: 0 6px; }
 .shell-admin .admin-module { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid #dce2e9; border-radius: 18px; padding: 16px; background: #fafbfc; }
 .shell-admin .admin-users { width: 100%; min-width: 700px; border-collapse: collapse; text-align: left; font-size: 12px; }

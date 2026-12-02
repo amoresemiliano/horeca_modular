@@ -198,7 +198,16 @@ export function AuthProvider({ children }) {
       let unitId = targetOrgId ? targetUnitId : previous.unitId || null;
       let resolvedUnits = [], resolvedCaps = [], resolvedEntitlements = [];
 
-      if (activeMem) {
+      if (selectedOrg && platformAllowed === true) {
+        // Discover tenant data and capability candidates; Core remains the authority.
+        const { data: tenantSnapshot, error: tenantError } = await supabase.rpc('core_admin_snapshot', { requested_organization_id: selectedOrg.id, platform: true });
+        if (tenantError) throw tenantError;
+        resolvedUnits = (tenantSnapshot.units || []).filter(unit => unit.is_active).map(({id,name}) => ({id,name}));
+        if (unitId && !resolvedUnits.some(unit => unit.id === unitId)) unitId = null;
+        resolvedEntitlements = tenantSnapshot.entitlements || [];
+        const candidates = (tenantSnapshot.capabilities || []).filter(c => c.is_active && ['ORGANIZATION','OPERATIONAL_UNIT'].includes(c.scope)).map(c => c.code);
+        resolvedCaps = await resolveAuthorizedCapabilities(supabase, selectedOrg.id, candidates, unitId);
+      } else if (activeMem) {
         // Fetch capabilities for active membership
         let caps = [];
         if (activeMem.role_template_id) {
@@ -248,12 +257,6 @@ export function AuthProvider({ children }) {
         resolvedUnits = units;
         resolvedCaps = decisions;
         resolvedEntitlements = entData || [];
-      } else if (selectedOrg && platformAllowed === true) {
-        // Platform administrators can select unit context without gaining tenant capabilities.
-        const { data: unitSnapshot, error: unitSnapshotError } = await supabase.rpc('core_unit_admin_snapshot', { org: selectedOrg.id });
-        if (unitSnapshotError) throw unitSnapshotError;
-        resolvedUnits = (unitSnapshot.units || []).filter(unit => unit.is_active).map(({id,name}) => ({id,name}));
-        if (unitId && !resolvedUnits.some(unit => unit.id === unitId)) unitId = null;
       }
       if (request !== contextRequest.current) return;
       const scope = selectedOrg ? 'organization' : platformAllowed === true ? 'platform' : 'organization';

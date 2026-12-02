@@ -44,6 +44,40 @@ describe('WP-CORE-003 complete migration chain: embedded PostgreSQL, real roles/
  const mutate=(actor:string,action:string,payload:object,organization=org)=>call(actor,'SELECT public.core_admin_mutate($1,$2,$3::jsonb) result',[action,organization,JSON.stringify(payload)]);
  const allowed=async(actor:string,code:string,organization=org)=>(await call(actor,'SELECT public.can_execute_capability_for_org($1,$2) allowed',[organization,code]))[0].allowed;
  const preset=(key:string)=>mutate(owner,'member.preset',{membership_id:userMember,preset:key});
+ it('grants platform tenant authority only after active tenant, capability, module and unit checks',async()=>{
+  const unit='50000000-0000-4000-8000-000000000001', otherUnit='50000000-0000-4000-8000-000000000002';
+  await db.query("INSERT INTO public.eco_operational_units(id,organization_id,code,name,unit_type) VALUES($1,$2,'U','Unit','LOCAL'),($3,$4,'V','Foreign','LOCAL')",[unit,org,otherUnit,foreign]);
+  await db.exec("INSERT INTO public.eco_capabilities(code,scope,description,required_module_key) VALUES('test.platform.org','ORGANIZATION','test','bancos'),('test.platform.unit','OPERATIONAL_UNIT','test','bancos')");
+  const check=async(actor:string,organization:string,cap:string,target:string|null=null)=>(await call(actor,'SELECT public.can_execute_capability_for_org($1,$2,$3) allowed',[organization,cap,target]))[0].allowed;
+  expect(await check(platform,org,'test.platform.org')).toBe(true);
+  expect(await check(platform,org,'test.platform.unit',unit)).toBe(true);
+  expect(await check(platform,org,'test.platform.unit',otherUnit)).toBe(false);
+  expect(await check(platform,org,'test.platform.unit',null)).toBe(false);
+  expect(await check(platform,org,'test.platform.org',unit)).toBe(false);
+  await db.query('UPDATE public.eco_operational_units SET is_active=false WHERE id=$1',[unit]);
+  expect(await check(platform,org,'test.platform.unit',unit)).toBe(false);
+  await db.query('UPDATE public.eco_operational_units SET is_active=true WHERE id=$1',[unit]);
+  await db.exec("UPDATE public.eco_capabilities SET is_active=false WHERE code='test.platform.org'");
+  expect(await check(platform,org,'test.platform.org')).toBe(false);
+  await db.exec("UPDATE public.eco_capabilities SET is_active=true WHERE code='test.platform.org'");
+  expect(await check(owner,org,'test.platform.org')).toBe(false);
+  expect(await check(user,org,'test.platform.org')).toBe(false);
+  await db.query("INSERT INTO public.eco_member_capability_overrides(membership_id,organization_id,capability_id,effect) SELECT $1,$2,id,'GRANT' FROM public.eco_capabilities WHERE code='test.platform.org'",[userMember,org]);
+  expect(await check(user,org,'test.platform.org')).toBe(true);
+  await db.query("UPDATE public.eco_member_capability_overrides SET effect='REVOKE' WHERE membership_id=$1",[userMember]);
+  expect(await check(user,org,'test.platform.org')).toBe(false);
+  await db.query("INSERT INTO public.eco_organization_members(organization_id,user_id,role_template_id,role,is_organization_wide) SELECT $1,$2,id,'CONSULTANT',true FROM public.eco_role_templates WHERE code='CONSULTANT'",[org,platform]);
+  await db.query("INSERT INTO public.eco_member_capability_overrides(membership_id,organization_id,capability_id,effect) SELECT m.id,$1,c.id,'REVOKE' FROM public.eco_organization_members m CROSS JOIN public.eco_capabilities c WHERE m.organization_id=$1 AND m.user_id=$2 AND c.code='test.platform.org'",[org,platform]);
+  expect(await check(platform,org,'test.platform.org')).toBe(true);
+  expect((await call(platform,'SELECT public.core_can_read_unit($1,$2) allowed',[org,unit]))[0].allowed).toBe(true);
+  expect((await call(platform,'SELECT public.core_can_read_unit($1,$2) allowed',[org,otherUnit]))[0].allowed).toBe(false);
+  await db.query("UPDATE public.eco_organization_module_entitlements SET is_enabled=false WHERE organization_id=$1 AND module_key='bancos'",[org]);
+  expect(await check(platform,org,'test.platform.org')).toBe(false);
+  await db.query("UPDATE public.eco_organization_module_entitlements SET is_enabled=true WHERE organization_id=$1 AND module_key='bancos'",[org]);
+  await db.query('UPDATE public.eco_organizations SET is_active=false WHERE id=$1',[org]);
+  expect(await check(platform,org,'test.platform.org')).toBe(false);
+  expect((await call(platform,'SELECT public.core_can_read_unit($1,$2) allowed',[org,unit]))[0].allowed).toBe(false);
+ });
  it('supports Argentine tenants and authorizes unit management without cross-tenant writes',async()=>{
   const created=(await mutate(platform,'tenant.create',{name:'Synthetic Argentina',code:'AR-TEST',country_code:'AR',currency:'ARS',timezone:'America/Argentina/Cordoba',tax_id_type:'CUIT'},org))[0].result as {organization_id:string};
   const ar=created.organization_id;
@@ -120,7 +154,7 @@ describe('WP-CORE-003 complete migration chain: embedded PostgreSQL, real roles/
   await db.query("UPDATE public.eco_organization_members SET role_template_id=(SELECT id FROM public.eco_role_templates WHERE code='TEST_READ_MANAGER') WHERE id=$1",[userMember]);
   await db.query("INSERT INTO public.eco_access_audit(actor,action,organization_id,change) VALUES($1,'tenant.update',$2,'{\"secret\":\"not returned\"}'),($1,'foreign.event',$3,'{}')",[owner,org,foreign]);
   const read=async(actor:string,section:string,organization=org)=>(await call(actor,'SELECT public.core_admin_read_snapshot($1,$2) result',[organization,section]))[0].result as Record<string,unknown>[];
-  for(const section of ['users','roles','audit']) { expect(await read(owner,section)).toBeInstanceOf(Array); expect(await read(user,section)).toBeInstanceOf(Array); await expect(read(platform,section)).rejects.toThrow(/denied/); await expect(read(user,section,foreign)).rejects.toThrow(/denied/); }
+  for(const section of ['users','roles','audit']) { expect(await read(owner,section)).toBeInstanceOf(Array); expect(await read(user,section)).toBeInstanceOf(Array); expect(await read(platform,section)).toBeInstanceOf(Array); await expect(read(user,section,foreign)).rejects.toThrow(/denied/); }
   const users=await read(user,'users'); expect(users).toHaveLength(2); expect(users[0]).not.toHaveProperty('auth_user_id');
   const roles=await read(user,'roles'); expect(roles.some(r=>r.code==='VEGEN_PLATFORM_ADMIN')).toBe(false);
   expect(JSON.stringify(roles)).not.toContain('platform.tenants.provision');
@@ -162,13 +196,13 @@ describe('WP-CORE-003 complete migration chain: embedded PostgreSQL, real roles/
   expect((await db.query<{code:string}>('SELECT code FROM public.eco_role_templates')).rows.map(r=>r.code).sort()).toEqual([...Object.values(RoleTemplate),'MANAGER_READ_OPERATIONAL'].sort());
   for(const role of Object.values(RoleTemplate)) expect((await db.query<{code:string}>('SELECT c.code FROM public.eco_role_template_capabilities rc JOIN public.eco_capabilities c ON c.id=rc.capability_id JOIN public.eco_role_templates r ON r.id=rc.role_template_id WHERE r.code=$1',[role])).rows.map(r=>r.code).sort()).toEqual([...DEFAULT_ROLE_CAPABILITIES[role]].sort());
  });
- it('platform-only identity manages tenant metadata but receives zero business rows and cannot classify',async()=>{
+ it('platform-only identity gains enabled tenant authority without membership',async()=>{
   expect((await call(platform,"SELECT public.core_platform_can('platform.tenants.provision') allowed"))[0].allowed).toBe(true);
   const snap=(await call(platform,'SELECT public.core_admin_snapshot(NULL,true) result'))[0].result as {organizations:unknown[]};expect(snap.organizations).toHaveLength(2);
-  expect(await allowed(platform,'banks.consolidated.view')).toBe(false);
+  expect(await allowed(platform,'banks.consolidated.view')).toBe(true);
   expect(await call(platform,'SELECT * FROM public.eco_financial_movements')).toHaveLength(0);
-  await expect(call(platform,'SELECT public.rpc_detect_finance_transfers($1)',[org])).rejects.toThrow(/denied/);
-  await expect(call(platform,'SELECT public.core_admin_snapshot($1,false)',[org])).rejects.toThrow(/denied/);
+  expect(await call(platform,'SELECT public.rpc_detect_finance_transfers($1)',[org])).toHaveLength(1);
+  expect(await call(platform,'SELECT public.core_admin_snapshot($1,false)',[org])).toHaveLength(1);
   await mutate(platform,'tenant.create',{code:'C',name:'Canonical C'});
   await mutate(platform,'entitlement.set',{module:'bancos',enabled:false});
   expect(await allowed(owner,'banks.consolidated.view')).toBe(false);
@@ -259,7 +293,7 @@ describe('WP-CORE-003 complete migration chain: embedded PostgreSQL, real roles/
   const rows=await call(platform,'SELECT public.core_complete_invitation($1,$2,$3) id',[ticket,platform,'platform-fixture@example.com'],'service_role');
   expect(rows[0].id).toBeTruthy();
   expect((await db.query('SELECT * FROM public.eco_access_audit')).rows).toHaveLength(2);
-  expect(await allowed(platform,'banks.consolidated.view')).toBe(false);
+  expect(await allowed(platform,'banks.consolidated.view')).toBe(true);
  });
  it('server permission inspection matches canonical decisions and blocks foreign targets',async()=>{
   await preset('BANKS_IMPORT');
