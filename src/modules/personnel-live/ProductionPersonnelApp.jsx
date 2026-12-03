@@ -10,25 +10,27 @@ import { addDays } from '../personal/domain';
 import { personnelTabAllowed } from '../../application/tenancy/accessNavigation';
 import '../personal/personal.css';
 
-function Session({ org, activeUnit, units, tab, can, switchUnit }) {
-  const [unitId, setUnitId] = useState(activeUnit?.id || ''), [state, setState] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(false), [modal, setModal] = useState(null), [row, setRow] = useState(null), [search, setSearch] = useState('');
+function Session({ org, activeUnit, units, tab, can }) {
+  const unitId = activeUnit?.id || '';
+  const [state, setState] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(false), [modal, setModal] = useState(null), [row, setRow] = useState(null), [search, setSearch] = useState('');
   const command = useCallback((action, payload) => personnelCommand(org.id, unitId, action, payload), [org.id, unitId]);
   const [from, setFrom] = useState(addDays(todayIn(org.timezone || 'UTC'), -31)), [to, setTo] = useState(addDays(todayIn(org.timezone || 'UTC'), 31));
-  const requestVersion = useRef(null);
+  const requestVersion = useRef(null), requestInFlight = useRef(false);
   const onRange = useCallback((start, end) => { setFrom(start); setTo(end); }, []);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false) => {
     if (!unitId) return;
+    if (background && requestInFlight.current) return;
     if (!from || !to || to < from || (Date.parse(to) - Date.parse(from)) / 86400000 > 93) { setError('Selecciona un periodo válido de hasta 93 días.'); return; }
-    const version = Symbol(); requestVersion.current = version;
-    setLoading(true); setError('');
+    const version = Symbol(); requestVersion.current = version; requestInFlight.current = true;
+    if (!background) { setLoading(true); setError(''); }
     try {
       // First fetch uses organization zone only as a bounded query anchor; server
       // returns the canonical unit timezone and validates authority itself.
       const raw = await command('snapshot', { from, to });
       const zone = raw.units.find(u => u.id === unitId)?.timeZone;
       if (!zone) throw new Error('La unidad ya no está disponible.');
-      if (version === requestVersion.current) setState(normalizeSnapshot(raw, todayIn(zone)));
-    } catch (err) { if (version === requestVersion.current) { setState(null); setError(err.message); } } finally { if (version === requestVersion.current) setLoading(false); }
+      if (version === requestVersion.current) { setState(normalizeSnapshot(raw, todayIn(zone))); setError(''); }
+    } catch (err) { if (version === requestVersion.current) { if (!background) setState(null); setError(background ? 'No se pudo actualizar. Se muestran los últimos datos disponibles.' : err.message); } } finally { if (version === requestVersion.current) { requestInFlight.current = false; if (!background) setLoading(false); } }
   }, [command, unitId, from, to]);
   useEffect(() => { refresh(); return () => { requestVersion.current = Symbol(); }; }, [refresh]);
   useEffect(() => {
@@ -36,15 +38,15 @@ function Session({ org, activeUnit, units, tab, can, switchUnit }) {
     const anchor = todayIn(org.timezone || 'UTC'), span = tab === 'Hoy' ? 2 : 31;
     setFrom(addDays(anchor, -span)); setTo(addDays(anchor, span));
   }, [tab, org.timezone]);
-  useEffect(() => { const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000); return () => clearInterval(timer); }, [refresh]);
+  useEffect(() => { const timer = setInterval(() => { if (!document.hidden) refresh(true); }, 60000); return () => clearInterval(timer); }, [refresh]);
   const unit = state?.units.find(u => u.id === unitId);
   const open = m => { if (m.kind === 'incident') { setError('Las incidencias siguen pendientes de una entrega posterior.'); return; } if (m.kind === 'correction' && !can('personnel.fichajes.audit')) { setError('La corrección requiere permiso de auditoría de fichajes.'); return; } setRow(null); setModal(m); };
   const employees = state?.employees.filter(e => e.unitIds.includes(unitId) && e.name.toLowerCase().includes(search.toLowerCase())) || [];
   async function revoke(deviceId) { try { await command('device.revoke', { deviceId }); await refresh(); } catch (err) { setError(err.message); } }
   const canSchedule = can('personnel.schedules.view') && can('personnel.schedules.manage');
-  return <section className="personnel"><div className="per-context"><strong>{org.name} · Personal</strong><Field label="Unidad operativa"><select value={unitId} onChange={e => { setState(null); setModal(null); setRow(null); setUnitId(e.target.value); switchUnit(e.target.value || null); }}><option value="">Selecciona unidad</option>{units.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field><button onClick={refresh}>Actualizar</button></div>
+  return <section className="personnel"><div className="per-context"><strong>{org.name} · Personal</strong><button onClick={() => refresh()}>Actualizar</button></div>
     {error && <p role="alert" className="per-error">{error}</p>}{loading && <p role="status">Cargando personal…</p>}
-    {!unitId && <Empty title="Selecciona una unidad operativa" description="Selecciona el local cuyo equipo quieres gestionar." />}
+    {!unitId && <Empty title={units.length ? 'Selecciona una unidad operativa' : 'No hay unidades operativas disponibles'} description={units.length ? 'Selecciona el local cuyo equipo quieres gestionar.' : undefined} />}
     {unitId && tab === 'Horarios' && <div className="per-toolbar"><Field label="Historial desde"><input type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="Hasta"><input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></Field><small>Consulta hasta 93 días por periodo.</small></div>}{state && unit && <><p className="per-muted">{state.date} · {unit.timeZone} · Horario local de la unidad</p>
       {['Hoy', 'Asistencia'].includes(tab) && <Attendance {...{ state, unit, open }} canSchedule={canSchedule} now={new Date().toISOString()} today={tab === 'Hoy'} detail={setRow} onRange={onRange} live />}
       {tab === 'Empleados' && <><Field label="Buscar empleado"><input type="search" value={search} onChange={e => setSearch(e.target.value)} /></Field>{can('personnel.employees.manage') ? <EmployeeDirectory {...{ employees, state, unit, open, command, refresh, onRange }} canSchedule={canSchedule} canAttendance={can('personnel.attendance.view')} canViewSchedules={can('personnel.schedules.view')} detail={setRow} onError={setError} /> : <div className="per-record-grid">{employees.map(e => <article className="per-record" key={e.id}><strong>{e.name}</strong><p>{e.status}</p></article>)}</div>}</>}
@@ -58,6 +60,14 @@ function Session({ org, activeUnit, units, tab, can, switchUnit }) {
 }
 export default function ProductionPersonnelApp({ tabActiva = 'Hoy' }) {
   const { activeOrganization, activeOperationalUnit, availableOperationalUnits, can, switchOperationalUnit } = useAuth();
+  const requestedUnit = useRef('');
+  useEffect(() => {
+    if (!activeOrganization || activeOperationalUnit || availableOperationalUnits?.length !== 1) return;
+    const key = `${activeOrganization.id}:${availableOperationalUnits[0].id}`;
+    if (requestedUnit.current === key) return;
+    requestedUnit.current = key;
+    switchOperationalUnit(availableOperationalUnits[0].id);
+  }, [activeOrganization, activeOperationalUnit, availableOperationalUnits, switchOperationalUnit]);
   if (!activeOrganization || !personnelTabAllowed(tabActiva, can)) return <p role="alert">Acceso restringido a esta sección de Personal.</p>;
-  return <Session key={`${activeOrganization.id}:${activeOperationalUnit?.id || ''}`} org={activeOrganization} activeUnit={activeOperationalUnit} units={availableOperationalUnits || []} tab={tabActiva} can={can} switchUnit={switchOperationalUnit} />;
+  return <Session key={`${activeOrganization.id}:${activeOperationalUnit?.id || ''}`} org={activeOrganization} activeUnit={activeOperationalUnit} units={availableOperationalUnits || []} tab={tabActiva} can={can} />;
 }

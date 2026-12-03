@@ -7,23 +7,23 @@ export function configuration() {
   if (process.env.PERSONNEL_BACKEND_ENABLED !== 'true' || process.env.SUPABASE_URL !== 'https://vmxjqwlfwnphorthhcwu.supabase.co' || !process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.SUPABASE_ANON_KEY || !process.env.PERSONNEL_ORIGIN || (process.env.PERSONNEL_PIN_PEPPER || '').length < 32) throw new Error('SERVER_NOT_CONFIGURED');
   return { url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY, anonKey: process.env.SUPABASE_ANON_KEY, origin: process.env.PERSONNEL_ORIGIN, pepper: process.env.PERSONNEL_PIN_PEPPER! };
 }
-export function secureRequest(req: Request, res: Response) {
+export function secureRequest(req: Request, res: Response, distinguishDenial = false) {
   res.setHeader('Cache-Control', 'no-store'); res.setHeader('Pragma', 'no-cache');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (req.method !== 'POST') throw new Error('METHOD_NOT_ALLOWED');
   const config = configuration();
-  if (req.headers.origin !== config.origin || !config.origin.startsWith('https://')) throw new Error('DENIED');
+  if (req.headers.origin !== config.origin || !config.origin.startsWith('https://')) throw new Error(distinguishDenial ? 'ORIGIN_DENIED' : 'DENIED');
   if (JSON.stringify(req.body || {}).length > 12000) throw new Error('INVALID_INPUT');
   return config;
 }
 export function trustedClient() {
   const c = configuration(); return createClient(c.url, c.serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }
-export async function callerClient(req: Request) {
+export async function callerClient(req: Request, distinguishDenial = false) {
   const c = configuration(), auth = req.headers.authorization;
-  if (typeof auth !== 'string' || !auth.startsWith('Bearer ')) throw new Error('DENIED');
+  if (typeof auth !== 'string' || !auth.startsWith('Bearer ')) throw new Error(distinguishDenial ? 'AUTH_TOKEN_DENIED' : 'DENIED');
   const client = createClient(c.url, c.anonKey, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } });
-  const user = await client.auth.getUser(auth.slice(7)); if (user.error || !user.data.user) throw new Error('DENIED');
+  const user = await client.auth.getUser(auth.slice(7)); if (user.error || !user.data.user) throw new Error(distinguishDenial ? 'AUTH_TOKEN_DENIED' : 'DENIED');
   return client;
 }
 export async function rpc(client: ReturnType<typeof trustedClient>, name: string, params: Record<string, unknown>) {

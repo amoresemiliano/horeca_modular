@@ -3,10 +3,10 @@ import { generatePin, hashPin, pinLookup, UUID } from '../server/personnel/secur
 
 export default async function handler(req: Request, res: Response) {
   try {
-    secureRequest(req, res);
+    secureRequest(req, res, true);
     const body = req.body || {}, org = String(body.organizationId || ''), unit = body.unitId ? String(body.unitId) : null;
     if (!UUID.test(org) || (unit && !UUID.test(unit))) throw new Error('INVALID_INPUT');
-    const client = await callerClient(req), action = String(body.action || '');
+    const client = await callerClient(req, true), action = String(body.action || '');
     const payload = body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload) ? body.payload as Record<string, unknown> : {};
     if (action === 'pin.reset') {
       if (!UUID.test(String(payload.employeeId))) throw new Error('INVALID_INPUT');
@@ -28,7 +28,11 @@ export default async function handler(req: Request, res: Response) {
     const result = await rpc(client, 'personnel_admin_command', { p_org: org, p_unit: unit, p_action: action, p_body: payload });
     res.status(200).json(result);
   } catch (error) {
-    const code = error instanceof Error ? error.message : '';
+    let code = error instanceof Error ? error.message : '';
+    if (['ORIGIN_DENIED', 'AUTH_TOKEN_DENIED', 'SERVER_NOT_CONFIGURED'].includes(code)) {
+      console.warn(`personnel boundary: ${code}`);
+      if (code !== 'SERVER_NOT_CONFIGURED') code = 'DENIED';
+    }
     const safe = ['ACCESS_DENIED', 'DENIED', 'INVALID_INPUT', 'STALE_REVISION', 'HISTORICAL_SCHEDULE', 'OVERLAPPING_SCHEDULE', 'SERVER_NOT_CONFIGURED', 'METHOD_NOT_ALLOWED'];
     res.status(code === 'METHOD_NOT_ALLOWED' ? 405 : ['ACCESS_DENIED', 'DENIED'].includes(code) ? 403 : code === 'SERVER_NOT_CONFIGURED' ? 503 : 400).json({ error: safe.includes(code) ? code : 'OPERATION_UNAVAILABLE' });
   }
