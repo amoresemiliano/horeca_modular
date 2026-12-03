@@ -1,5 +1,7 @@
 # Personnel production parity: migration audit
 
+This historical audit predates the staging metadata inspection and forward migrations in [the canonical DEV migration review](personnel-canonical-dev-migration-review.md).
+
 Base: `312a5c6dd487728e2842128e7061c760d7a81188`. No migration has been applied or prepared for execution.
 
 - `20261114090000_personnel_recurring_schedules.sql` supplies recurring rules, exceptions and materialization. It renames the current `personnel_admin_command` into a private foundation and installs a wrapper guarded by `personnel_admin_allowed`. Current DEV's `20261127010000_personnel_schedule_capabilities.sql` instead implements action-specific schedule permissions and capability-filtered snapshots. Applying the historical wrapper directly would change those semantics; a compatible forward-only design and tests are required before the feature can be ported.

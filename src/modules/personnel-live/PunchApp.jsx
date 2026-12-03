@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { deviceRequest } from './deviceClient';
+import HrEmployee from './hr/HrEmployee';
 import PushOptIn from './notifications/PushOptIn';
 import './punch.css';
 
 const errors = { OFFLINE: 'No hay conexión. No se pudo registrar el fichaje.', PIN_REJECTED: 'No se ha podido validar el PIN. Compruébalo o espera un minuto.', INVALID_DEVICE: 'Este dispositivo no está activado o ha sido revocado. Solicita una nueva activación.', DUPLICATE_PUNCH: 'El fichaje anterior ya está registrado. Espera unos segundos.', SERVER_NOT_CONFIGURED: 'El servicio de fichaje aún no está habilitado.' };
 export default function PunchApp() {
+  const [hrAvailable, setHrAvailable] = useState(false);
   const [session, setSession] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true), [pin, setPin] = useState(''), [result, setResult] = useState(null), [note, setNote] = useState(null), [now, setNow] = useState(new Date()), [install, setInstall] = useState(null);
   const input = useRef(null), pending = useRef(false), requestId = useRef(sessionStorage.getItem('personnel-pending-request')), lastPin = useRef(null);
   const fail = err => setError(errors[err.message] || 'No se pudo completar la operación. Vuelve a intentarlo.');
@@ -20,6 +22,13 @@ export default function PunchApp() {
     };
     ready(); return () => { active = false; };
   }, []);
+  useEffect(() => {
+    let active = true;
+    if (!session) { setHrAvailable(false); return () => { active = false; }; }
+    fetch('/api/personnel-hr', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'support' }) })
+      .then(r => r.ok ? r.json() : null).then(value => { if (active) setHrAvailable(value?.available === true); }).catch(() => { if (active) setHrAvailable(false); });
+    return () => { active = false; };
+  }, [session]);
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => { if (!result) return; const timer = setTimeout(() => { setResult(null); setNote(null); setPin(''); input.current?.focus(); }, note === null ? 4500 : 60000); return () => clearTimeout(timer); }, [result, note]);
   useEffect(() => {
@@ -51,6 +60,6 @@ export default function PunchApp() {
       {result ? <div className="punch-success" role="status"><span aria-hidden="true">✓</span><h1>Hola, {result.firstName}</h1><h2>{result.kind === 'IN' ? 'Entrada registrada' : 'Salida registrada'}</h2><p>{new Intl.DateTimeFormat('es-ES', { timeZone: session.timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(result.occurredAt))}</p>{note === null ? <button onClick={() => setNote('')}>Añadir observación</button> : <form onSubmit={async e => { e.preventDefault(); if (pending.current) return; pending.current = true; try { await deviceRequest('observe', { punchId: result.id, observation: note }); setNote(null); setResult(null); } catch (err) { fail(err); } finally { pending.current = false; } }}><label>Observación<textarea autoFocus required maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label><button type="submit">Guardar observación</button><button type="button" onClick={() => { setResult(null); setNote(null); }}>Cancelar</button></form>}</div>
         : session ? <><h1>Introduce tu PIN</h1><label className="punch-hidden" htmlFor="punch-pin">PIN de cuatro dígitos</label><input ref={input} id="punch-pin" type="password" inputMode="numeric" autoComplete="off" disabled={busy} maxLength={4} value={pin} onChange={e => enter(e.target.value)} /><div className="punch-dots" aria-hidden="true">{[0, 1, 2, 3].map(i => <span key={i}>{pin.length > i ? '●' : '○'}</span>)}</div><div className="punch-keypad">{['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Borrar', '0', '←'].map(key => <button disabled={busy} key={key} aria-label={key === '←' ? 'Borrar último dígito' : key} onClick={() => enter(key === 'Borrar' ? '' : key === '←' ? pin.slice(0, -1) : pin + key)}>{key}</button>)}</div></> : <p>{busy ? 'Comprobando dispositivo…' : 'Abre el enlace de activación facilitado por administración.'}</p>}
       <p className="punch-error" role="alert">{error}</p>{busy && session && <p role="status">Registrando…</p>}
-    </section><footer>{session && <PushOptIn />}{install ? <button onClick={async () => { await install.prompt(); setInstall(null); }}>Instalar HORECA Personal</button> : <details><summary>Instalar en mi móvil</summary><p>Android: menú del navegador → Instalar aplicación. iPhone: Safari → Compartir → Añadir a pantalla de inicio.</p></details>}<small>Un fichaje solo se confirma cuando el servidor lo ha guardado.</small></footer>
+    </section><footer>{session && hrAvailable && <HrEmployee />}{session && <PushOptIn />}{install ? <button onClick={async () => { await install.prompt(); setInstall(null); }}>Instalar HORECA Personal</button> : <details><summary>Instalar en mi móvil</summary><p>Android: menú del navegador → Instalar aplicación. iPhone: Safari → Compartir → Añadir a pantalla de inicio.</p></details>}<small>Un fichaje solo se confirma cuando el servidor lo ha guardado.</small></footer>
   </main>;
 }
