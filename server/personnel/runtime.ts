@@ -5,14 +5,21 @@ export interface Request { method?: string; headers: Record<string, string | str
 export interface Response { status(code: number): Response; json(value: unknown): void; setHeader(name: string, value: string): void }
 export function configuration() {
   if (process.env.PERSONNEL_BACKEND_ENABLED !== 'true' || process.env.SUPABASE_URL !== 'https://vmxjqwlfwnphorthhcwu.supabase.co' || !process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.SUPABASE_ANON_KEY || !process.env.PERSONNEL_ORIGIN || (process.env.PERSONNEL_PIN_PEPPER || '').length < 32) throw new Error('SERVER_NOT_CONFIGURED');
-  return { url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY, anonKey: process.env.SUPABASE_ANON_KEY, origin: process.env.PERSONNEL_ORIGIN, pepper: process.env.PERSONNEL_PIN_PEPPER! };
+  let origin;
+  try { origin = new URL(process.env.PERSONNEL_ORIGIN.trim()).origin; } catch { throw new Error('SERVER_NOT_CONFIGURED'); }
+  return { url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY, anonKey: process.env.SUPABASE_ANON_KEY, origin, pepper: process.env.PERSONNEL_PIN_PEPPER! };
 }
 export function secureRequest(req: Request, res: Response, distinguishDenial = false) {
   res.setHeader('Cache-Control', 'no-store'); res.setHeader('Pragma', 'no-cache');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (req.method !== 'POST') throw new Error('METHOD_NOT_ALLOWED');
   const config = configuration();
-  if (req.headers.origin !== config.origin || !config.origin.startsWith('https://')) throw new Error(distinguishDenial ? 'ORIGIN_DENIED' : 'DENIED');
+  let requestOrigin = '';
+  try { requestOrigin = typeof req.headers.origin === 'string' ? new URL(req.headers.origin.trim()).origin : ''; } catch { requestOrigin = ''; }
+  if (requestOrigin !== config.origin || !config.origin.startsWith('https://')) {
+    if (distinguishDenial) console.warn('personnel origin mismatch', { requestOrigin, configuredOrigin: config.origin });
+    throw new Error(distinguishDenial ? 'ORIGIN_DENIED' : 'DENIED');
+  }
   if (JSON.stringify(req.body || {}).length > 12000) throw new Error('INVALID_INPUT');
   return config;
 }
