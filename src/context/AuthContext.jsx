@@ -59,6 +59,7 @@ export function AuthProvider({ children }) {
   const selectedContext = useRef({ userId: null, organizationId: null, unitId: null });
   const pendingSelection = useRef(null);
   const contextRequest = useRef(0);
+  const validatedSession = useRef(null);
 
   function cleanUrlAuthParams() {
     if (typeof window === 'undefined') return;
@@ -66,7 +67,9 @@ export function AuthProvider({ children }) {
     const hasQueryCode = window.location.search && (window.location.search.includes('code=') || window.location.search.includes('error='));
 
     if (hasHashTokens || hasQueryCode) {
-      const cleanUrl = window.location.origin + window.location.pathname;
+      const cleanUrl = new URL(window.location.href);
+      for (const key of ['code', 'error', 'error_code', 'error_description']) cleanUrl.searchParams.delete(key);
+      if (hasHashTokens) cleanUrl.hash = '';
       window.history.replaceState(null, document.title, cleanUrl);
     }
   }
@@ -290,7 +293,9 @@ export function AuthProvider({ children }) {
       setActiveOperationalUnit(null);
       setAvailableOperationalUnits([]);
       selectedContext.current = { userId: null, organizationId: null, unitId: null };
-      storeContext(null);
+      // Selection is a navigation hint, not authority. Keep it for a retry by
+      // the same identity, but continue to clear all actual access on failure.
+      if (!sameIdentity && !readStoredContext(authUser.id).userId) storeContext(null);
     }
   }, []);
 
@@ -307,6 +312,9 @@ export function AuthProvider({ children }) {
           setUser(session.user);
           ownRequest = contextRequest.current + 1;
           await resolveFullContext(session.user);
+          if (mounted && ownRequest === contextRequest.current && selectedContext.current.userId === session.user.id) {
+            validatedSession.current = { userId: session.user.id, accessToken: session.access_token };
+          }
         }
       } catch (err) {
         console.error('Auth initialization error:', err);
@@ -330,16 +338,28 @@ export function AuthProvider({ children }) {
       if (!mounted) return;
       if (session?.user) {
         setUser(session.user);
-        if (event === 'TOKEN_REFRESHED' && pendingSelection.current?.userId === session.user.id) return;
+        // Supabase can repeat SIGNED_IN when the same session regains focus.
+        // Do not restart authorization or interrupt a tenant/unit selection.
+        if (['SIGNED_IN', 'TOKEN_REFRESHED', 'INITIAL_SESSION'].includes(event) && pendingSelection.current?.userId === session.user.id) return;
         if (pendingSelection.current?.userId !== session.user.id) pendingSelection.current = null;
+        if (['SIGNED_IN', 'INITIAL_SESSION'].includes(event)
+          && selectedContext.current.userId === session.user.id
+          && validatedSession.current?.userId === session.user.id
+          && validatedSession.current.accessToken === session.access_token) {
+          cleanUrlAuthParams();
+          return;
+        }
         const ownRequest = contextRequest.current + 1;
         await resolveFullContext(session.user);
         if (!mounted || ownRequest !== contextRequest.current) return;
+        validatedSession.current = selectedContext.current.userId === session.user.id
+          ? { userId: session.user.id, accessToken: session.access_token } : null;
         cleanUrlAuthParams();
       } else {
         pendingSelection.current = null;
         ++contextRequest.current;
         selectedContext.current = { userId: null, organizationId: null, unitId: null };
+        validatedSession.current = null;
         storeContext(null);
         setUser(null);
         setProfile(null);
@@ -465,6 +485,7 @@ export function AuthProvider({ children }) {
     } finally {
       ++contextRequest.current;
       selectedContext.current = { userId: null, organizationId: null, unitId: null };
+      validatedSession.current = null;
       storeContext(null);
       setUser(null);
       setProfile(null);
