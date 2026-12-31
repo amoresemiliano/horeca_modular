@@ -44,3 +44,15 @@ body { margin: 0; }
 @media(max-height:740px){.punch-app{padding-top:12px;gap:12px}.punch-brand{width:min(195px,64%);margin-top:0}.punch-brand img{max-height:110px}.punch-app .punch-panel{padding:20px 17px}.punch-dots{margin:18px 0}.punch-keypad button{min-height:52px}}
 @media(min-width:721px){.punch-app{justify-content:center;padding-block:32px}.punch-brand{width:250px}.punch-brand img{max-height:158px}}
 @media(prefers-reduced-motion:reduce){.punch-app button:active{transform:none}}
+
+/* Keep only the current name and symbol from the supplied original artwork. */
+.punch-brand-maravillas{aspect-ratio:720/365;overflow:hidden}
+.punch-brand-maravillas img{width:100%;height:auto;max-height:none;object-fit:initial}
+.punch-app .punch-clock{min-height:67px;margin-top:18px;background:#ffc339;border-color:#ffc339;color:#142235;font-size:20px;font-weight:760}
+.punch-app .punch-clock:hover{background:#f3b82d}
+.punch-menu{display:grid;gap:9px;margin-top:16px}
+.punch-menu:empty{display:none}
+.punch-menu a{display:flex;align-items:center;gap:12px;min-height:55px;padding:11px 14px;border:1px solid #d4dce7;border-radius:12px;background:#fff;color:#142235;text-decoration:none;font-weight:650}
+.punch-menu a svg{color:#07533c;flex-shrink:0}.punch-chevron{margin-left:auto;color:#657185;font-size:25px;line-height:1}
+.punch-variance{margin:8px 0;color:#142235;font-size:16px;font-weight:650}
+.punch-success{margin-top:18px}.punch-success .punch-time{margin-bottom:6px}
