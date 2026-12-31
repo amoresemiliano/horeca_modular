@@ -161,6 +161,9 @@ const MainLayout = ({ user: propsUser }) => {
   }, [moduloActivo, tabActiva]);
 
   useEffect(() => {
+    // Never replace the saved destination while authorization is unresolved.
+    // The render/data gates still deny access until the profile is verified.
+    if (!profile) return;
     const current = navigationKey.split('|').find(entry => entry.startsWith(moduloActivo + ':'));
     const tabs = current?.split(':')[1].split(',') || [];
     if (!current || !tabs.includes(tabActiva)) {
@@ -172,7 +175,7 @@ const MainLayout = ({ user: propsUser }) => {
     } else {
       writeNavigation(moduloActivo, tabActiva, true);
     }
-  }, [navigationKey, moduloActivo, tabActiva, activeOrganization]);
+  }, [navigationKey, moduloActivo, tabActiva, activeOrganization, profile]);
 
   useEffect(() => {
     const restore = () => {
