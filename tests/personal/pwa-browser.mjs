@@ -29,6 +29,32 @@ const pass=name=>{checks.push(name);console.log('PASS '+name);};
 const enter=async()=>{for(const key of '1842')await page.getByRole('button',{name:key,exact:true}).click();};
 try{
  const base=process.env.PERSONNEL_PWA_TEST_URL||'http://127.0.0.1:5195';
+ // Installation must be visible before activation and independent of attendance.
+ await page.addInitScript(() => {
+  window.addEventListener('beforeinstallprompt', event => {
+   if (event.isTrusted) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+ });
+ await page.goto(base+'/personal/fichaje/');
+ const download=page.getByRole('button',{name:'Descargar aplicación'});
+ await download.waitFor();
+ await download.click();
+ await page.getByText(/abre el enlace en Safari/).waitFor();
+ await page.getByText(/abre el enlace en Chrome/).waitFor();
+ assert.equal(requests.filter(r=>r.action==='punch'||r.action==='activate').length,0);
+ await page.evaluate(()=>{
+  const e=new Event('beforeinstallprompt',{cancelable:true});
+  e.prompt=async()=>{document.body.dataset.installPrompted='yes';};
+  e.userChoice=Promise.resolve({outcome:'accepted'});
+  window.dispatchEvent(e);
+ });
+ await page.waitForFunction(()=>!document.querySelector('.punch-install-button')?.hasAttribute('aria-expanded'));
+ await download.click();
+ await page.waitForFunction(()=>document.body.dataset.installPrompted==='yes');
+ await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+ await download.waitFor({state:'hidden'});
+ pass('Public install button, manual iPhone/Android fallback, native prompt and installed state; no punch or activation');
+ requests.length=0;
  await page.goto(base+'/personal/fichaje/#activate='+'A'.repeat(43));await page.getByRole('heading',{name:'Introduce tu PIN'}).waitFor();
  assert.equal(new URL(page.url()).hash,'');assert.equal(await page.getByRole('navigation').count(),0);assert.equal(await page.locator('aside').count(),0);
  assert.equal(requests[0].action,'activate');pass('One-time fragment removed; dedicated entry has no auth/admin shell');

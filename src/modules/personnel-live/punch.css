@@ -27,3 +27,9 @@ body { margin: 0; }
 
 .punch-reminders { text-align: left; margin-block: 12px; overflow-wrap: anywhere; }
 .punch-reminders input { width: 100%; max-width: 100%; padding: 10px; margin-block: 8px; border: 1px solid #cbd5e1; border-radius: 8px; }
+
+/* Install action is visible before activation and separate from punching. */
+.punch-install { width: min(430px, 100%); padding: 14px 24px 0; margin: 0 auto; }
+.punch-app .punch-install-button { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; background: #b8132b; border-color: #b8132b; color: white; font-size: 16px; }
+.punch-install-help { margin-top: 10px; padding: 10px 14px; background: white; border: 1px solid #d6dee8; border-radius: 10px; color: #142235; font-size: 14px; line-height: 1.5; }
+.punch-install-help p { margin: 6px 0; }
