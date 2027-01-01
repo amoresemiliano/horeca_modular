@@ -56,10 +56,13 @@ function InstallPwa() {
 
 
 
+// Embedding independent authenticated applications is restricted to explicit test builds
+// until a PIN-bound session exchange and sign-out are verified in every module.
+const embedPreview = import.meta.env.VITE_PERSONNEL_MODULE_EMBED_PREVIEW === 'true';
 const moduleLinks = [
   { key: 'compras', label: 'Compras', icon: 'shopping', href: 'https://vegendigital.com/sistemas/comprasWS/' },
   { key: 'finanzas', label: 'Finanzas', icon: 'finance', href: 'https://ecfinanzas-alpha.vercel.app/' },
-  { key: 'personal', label: 'Personal', icon: 'people', href: 'https://horecamodular.vercel.app/?module=Personal&section=Hoy' }
+  { key: 'personal', label: 'Personal', icon: 'people', href: '/?module=Personal&section=Hoy' }
 ];
 function ModuleIcon({ kind }) {
   return <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -77,11 +80,17 @@ function messageFor(result) {
 }
 export default function PunchApp() {
   const [pin, setPin] = useState(''), [identity, setIdentity] = useState(null), [result, setResult] = useState(null);
+  const [activeModule, setActiveModule] = useState('inicio');
+  const [openedModules, setOpenedModules] = useState([]);
+  function openModule(key) {
+    setActiveModule(key);
+    if (key !== 'inicio') setOpenedModules(previous => previous.includes(key) ? previous : [...previous, key]);
+  }
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const input = useRef(null), pending = useRef(false), epoch = useRef(0);
   const requestId = useRef(null);
   function lock() {
-    epoch.current += 1; setPin(''); setIdentity(null); setResult(null); setError('');
+    epoch.current += 1; setActiveModule('inicio'); setOpenedModules([]); setPin(''); setIdentity(null); setResult(null); setError('');
     input.current?.focus();
   }
   useEffect(() => {
@@ -137,10 +146,12 @@ export default function PunchApp() {
     } finally { pending.current = false; setBusy(false); }
   }
   const formatTime = instant => new Intl.DateTimeFormat('es-ES',{timeZone: result?.timeZone || identity?.timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(instant));
-  return <main className="punch-app">
-    <div className="punch-brand punch-brand-maravillas"><img src="/personal/fichaje/maravillas-logo.png" alt="Taquería Maravillas" width="720" height="454" /></div>
-    <InstallPwa />
-    <section className="punch-panel" aria-label={identity ? 'Menú personal' : 'Acceso de personal'}>
+  const permittedModules = moduleLinks.filter(m=>identity?.modules?.includes(m.key));
+  const embedded = !!identity && activeModule !== 'inicio';
+  return <main className={'punch-app' + (identity ? ' punch-authenticated' : '') + (embedded ? ' punch-embedded' : '')}>
+    <div hidden={embedded} className="punch-brand punch-brand-maravillas"><img src="/personal/fichaje/maravillas-logo.png" alt="Taquería Maravillas" width="720" height="454" /></div>
+    {!embedded && <InstallPwa />}
+    <section hidden={embedded} className="punch-panel" aria-label={identity ? 'Menú personal' : 'Acceso de personal'}>
       {!identity ? <>
         <h1>Bienvenido</h1>
         <h2 className="punch-caption">Introduce tu PIN</h2>
@@ -153,11 +164,19 @@ export default function PunchApp() {
         <h1>Hola, {identity.firstName}</h1>
         {!result ? <button type="button" className="punch-primary punch-clock" disabled={busy} onClick={punch}><svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path strokeLinecap="round" d="M12 7v5l3 2"/></svg>{busy?'Registrando…':'Fichar'}</button> :
         <div className="punch-success" role="status"><span className="punch-success-icon" aria-hidden="true">✓</span><h2>{result.kind==='IN'?'Entrada registrada':'Salida registrada'}</h2><p className="punch-time">{formatTime(result.occurredAt)}</p><p className="punch-variance">{messageFor(result)}</p>{result.expectedAt&&<p className="punch-caption">Horario previsto: {formatTime(result.expectedAt)}</p>}</div>}
-        <div className="punch-menu">{moduleLinks.filter(m=>identity.modules?.includes(m.key)).map(m=><a key={m.key} href={m.href} target="_blank" rel="noopener noreferrer"><ModuleIcon kind={m.icon}/><span>{m.label}</span><span aria-hidden="true" className="punch-chevron">›</span></a>)}</div>
+        <div className="punch-menu">{permittedModules.map(m=><button key={m.key} type="button" onClick={()=>openModule(m.key)}><ModuleIcon kind={m.icon}/><span>{m.label}</span><span aria-hidden="true" className="punch-chevron">›</span></button>)}</div>
         <button type="button" className="punch-secondary" disabled={busy} onClick={lock}>Cerrar sesión</button>
       </>}
       {error&&<p className="punch-error" role="alert">{error}</p>}
       {!identity && error && <a className="punch-secondary" href="/personal/fichaje/?legacy=1">Usar acceso anterior</a>}
     </section>
+    {identity && permittedModules.filter(m => openedModules.includes(m.key)).map(m => <section key={m.key} className="punch-module" hidden={activeModule !== m.key} aria-label={m.label}>
+      {embedPreview ? <iframe title={m.label} src={m.href} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerPolicy="no-referrer" /> : <div className="punch-module-notice"><h2>{m.label}</h2><p>El acceso integrado todavía está en preparación. Puedes abrir el módulo con su acceso habitual.</p></div>}
+      <a className="punch-module-fallback" href={m.href} target="_blank" rel="noopener noreferrer">Abrir {m.label} si no se muestra correctamente</a>
+    </section>)}
+    {identity && permittedModules.length > 0 && <nav className="punch-bottom-nav" aria-label="Navegación de Maravillas">
+      <button type="button" aria-current={activeModule === 'inicio' ? 'page' : undefined} onClick={()=>openModule('inicio')}><span aria-hidden="true">⌂</span>Inicio</button>
+      {permittedModules.map(m=><button key={m.key} type="button" aria-current={activeModule === m.key ? 'page' : undefined} onClick={()=>openModule(m.key)}><ModuleIcon kind={m.icon}/>{m.label}</button>)}
+    </nav>}
   </main>;
 }

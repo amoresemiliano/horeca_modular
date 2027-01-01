@@ -58,8 +58,10 @@ export function AuthProvider({ children }) {
     const hasQueryCode = window.location.search && (window.location.search.includes('code=') || window.location.search.includes('error='));
 
     if (hasHashTokens || hasQueryCode) {
-      const cleanUrl = window.location.origin + window.location.pathname;
-      window.history.replaceState(null, document.title, cleanUrl);
+      const cleanUrl = new URL(window.location.href);
+      for (const key of ['code', 'error', 'error_code', 'error_description']) cleanUrl.searchParams.delete(key);
+      if (hasHashTokens) cleanUrl.hash = '';
+      window.history.replaceState(null, document.title, cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
     }
   }
 
@@ -207,9 +209,10 @@ export function AuthProvider({ children }) {
       const unitId = targetOrgId ? targetUnitId : previous.unitId || null;
 
       if (selectedContext.current.userId !== authUser.id) {
-        setNavigationScope(platformAllowed === true && saved.navigationScope !== 'organization' ? 'platform' : 'organization');
+        setNavigationScope(platformAllowed === true && !selectedOrg ? 'platform' : 'organization');
       }
       if (!selectedOrg && platformAllowed === true) setNavigationScope('platform');
+      else if (selectedOrg && targetOrgId !== null) setNavigationScope('organization');
       selectedContext.current = { userId: authUser.id, organizationId: selectedOrg?.id || null, unitId: activeMem ? unitId : null };
       setActiveOrganization(selectedOrg);
       setOrganizationId(selectedOrg?.id || null);
@@ -296,15 +299,26 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let mounted = true;
     const requestCounter = contextRequest;
+    // Supabase can repeat SIGNED_IN when a tab regains focus. Only an identity change needs a full context reload.
+    let observedUserId;
+    let receivedAuthEvent = false;
+    async function acceptSession(session, event) {
+      if (!mounted || !session?.user) return;
+      const changed = observedUserId !== session.user.id;
+      observedUserId = session.user.id;
+      setUser(session.user);
+      if (changed || event === 'USER_UPDATED') await resolveFullContext(session.user);
+      cleanUrlAuthParams();
+    }
 
     async function initAuth() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user && mounted) {
+        if (!mounted || receivedAuthEvent) return;
+        if (session?.user) {
           if (window.location.pathname === '/reset-password') setIsPasswordRecovery(true);
-          setUser(session.user);
-          await resolveFullContext(session.user);
-        } else if (mounted) {
+          await acceptSession(session, 'INITIAL_SESSION');
+        } else {
           setLoading(false);
         }
       } catch (err) {
@@ -319,16 +333,17 @@ export function AuthProvider({ children }) {
     // released by Supabase before they can obtain their access token.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
+      receivedAuthEvent = true;
       if (event === 'PASSWORD_RECOVERY' || (session?.user && window.location.pathname === '/reset-password')) {
         setIsPasswordRecovery(true);
       }
       setTimeout(async () => {
       if (!mounted) return;
       if (session?.user) {
-        setUser(session.user);
-        await resolveFullContext(session.user);
-        cleanUrlAuthParams();
+        await acceptSession(session, event);
       } else {
+        if (event !== 'SIGNED_OUT' && observedUserId) return;
+        observedUserId = null;
         clearContext(selectedContext.current.userId);
         ++contextRequest.current;
         selectedContext.current = { userId: null, organizationId: null, unitId: null };

@@ -12,7 +12,6 @@ import TenantAdministration from '../modules/administration/TenantAdministration
 import { navigationAllowed, banksSectionAllowed, visibleModules } from '../application/tenancy/accessNavigation';
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import logoCliente from '../assets/logo_cliente.png';
 import platformLogo from '../assets/vegen-digital.png';
 import './MainLayout.css';
 import { readRoute, saveRoute } from '../context/navigationState';
@@ -90,7 +89,7 @@ const MainLayout = ({ user: propsUser }) => {
   const [moduloActivo,      setModuloActivo]      = useState(() => (restoreRoute && route.module) || (navigationScope === 'platform' ? 'PlatformAdmin' : 'Dashboard'));
   const [tabActiva,         setTabActiva]          = useState(() => (restoreRoute && route.section) || (navigationScope === 'platform' ? 'Tenants' : 'Inicio'));
   const [sidebarOpen,       setSidebarOpen]        = useState(true);
-  const modulosPermitidos = visibleModules(Object.keys(MODULOS), can, isModuleEnabled, platformCan, navigationScope);
+  const modulosPermitidos = visibleModules(Object.keys(MODULOS), can, isModuleEnabled, platformCan, navigationScope).filter(key => key === 'PlatformAdmin' ? navigationScope === 'platform' && !activeOrganization : key === 'Config' ? !activeOperationalUnit : true);
   const platformCatalog = navigationScope === 'platform' && platformCan('platform.tenants.provision');
   const permittedTabs = mod => MODULOS[mod].tabs.filter(tab => mod !== 'Bancos' || platformCatalog || banksSectionAllowed(tab, can));
   // The validated URL, not platform-catalog availability, owns the active view.
@@ -162,7 +161,7 @@ const MainLayout = ({ user: propsUser }) => {
   const tabActual = MODULOS[moduloActivo];
 
   return (
-    <div className={moduloActivo === 'Personal' ? 'shell-personnel-prototype' : undefined} style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--c-bg)', fontFamily: 'var(--font-body)', overflow: 'hidden' }}>
+    <div className={'shell-layout' + (moduloActivo === 'Personal' ? ' shell-personnel-prototype' : '')} style={{ display: 'flex', flexDirection: 'column', height: '100dvh', background: 'var(--c-bg)', fontFamily: 'var(--font-body)', overflow: 'hidden' }}>
 
       {/* ══════════════════════════════════════════════════
           TOPBAR
@@ -190,7 +189,7 @@ const MainLayout = ({ user: propsUser }) => {
           {/* Tenancy & Organization Switcher */}
           {availableOrganizations && availableOrganizations.length > 0 && (
             <div className="shell-tenant-control" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--c-surface-2)', padding: '0.25rem 0.5rem', borderRadius: 'var(--r-md)', border: '1px solid var(--c-border)' }}>
-              {activeOrganization?.code === 'EL_CRIOLLO' && <img src={logoCliente} alt="" style={{height:28, width:28, objectFit:'contain', flexShrink:0}}/>}
+              {activeOrganization?.code === 'EL_CRIOLLO' && <img src="/personal/fichaje/maravillas-logo.png" alt="" style={{height:28, width:28, objectFit:'contain', flexShrink:0}}/>}
               <select
                 aria-label="Tenant activo"
                 value={activeOrganization?.id || ''}
@@ -342,10 +341,14 @@ const MainLayout = ({ user: propsUser }) => {
       {/* ══════════════════════════════════════════════════
           BODY (sidebar + main)
       ══════════════════════════════════════════════════ */}
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+      <nav className="shell-mobile-sections" aria-label="Secciones del módulo">
+        {moduloActivo !== 'Personal' && modulosPermitidos.includes(moduloActivo) && permittedTabs(moduloActivo).map(tab => <button key={tab} type="button" aria-current={tabActiva === tab ? 'page' : undefined} onClick={() => setTabActiva(tab)}>{tab === 'Gráficas' ? 'Métricas' : tab}</button>)}
+        {!activeOperationalUnit && ['PlatformAdmin', 'Config'].filter(key => modulosPermitidos.includes(key) && (key !== 'PlatformAdmin' || navigationScope === 'platform')).map(key => <button key={key} onClick={() => cambiarModulo(key)}>{MODULOS[key].label}</button>)}
+      </nav>
+      <div className="shell-body" style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
 
         {/* ── SIDEBAR ───────────────────────────────────── */}
-        <aside style={{
+        <aside className="shell-sidebar" style={{
           width: sidebarOpen ? '196px' : '56px',
           background: '#0F172A',
           borderRight: '1px solid rgba(255,255,255,0.05)',
@@ -440,8 +443,8 @@ const MainLayout = ({ user: propsUser }) => {
             })}
           </nav>
 
-          <nav aria-label="Administración" style={{ padding: '0.625rem', borderTop: '1px solid rgba(255,255,255,0.12)' }}>
-            {['PlatformAdmin', 'Config'].filter(key => modulosPermitidos.includes(key) || key === 'Config' && platformCan('platform.tenants.provision')).map(key => (
+          <nav hidden={!!activeOperationalUnit} aria-label="Administración" style={{ padding: '0.625rem', borderTop: '1px solid rgba(255,255,255,0.12)' }}>
+            {['PlatformAdmin', 'Config'].filter(key => modulosPermitidos.includes(key) && (key !== 'PlatformAdmin' || navigationScope === 'platform')).map(key => (
               <button key={key} aria-label={MODULOS[key].label} aria-current={moduloActivo === key ? 'page' : undefined}
                 title={MODULOS[key].label} onClick={() => cambiarModulo(key)} className="shell-admin-link"
                 style={{ background: moduloActivo === key ? 'rgba(255,255,255,0.15)' : 'transparent' }}>
@@ -481,7 +484,7 @@ const MainLayout = ({ user: propsUser }) => {
         </aside>
 
         {/* ── CONTENIDO PRINCIPAL ───────────────────────── */}
-        <main style={{
+        <main className="shell-content" style={{
           flex: 1,
           overflowY: 'auto',
           padding: '2rem',
@@ -513,7 +516,7 @@ const MainLayout = ({ user: propsUser }) => {
             </div>
 
             {/* Panel de contenido */}
-            <div style={{
+            <div className="shell-content-panel" style={{
               background: 'var(--c-surface)',
               borderRadius: 'var(--r-2xl)',
               border: '1px solid var(--c-border)',
@@ -523,7 +526,7 @@ const MainLayout = ({ user: propsUser }) => {
               animation: 'fadeIn 200ms ease',
             }}>
               {moduloActivo !== 'PlatformAdmin' && !activeOrganization ? <div role="status"><h2 className="heading-section">Selecciona una organización</h2><p>Elige un tenant en el selector para abrir {MODULOS[moduloActivo]?.label || 'sus módulos'}. El contexto de plataforma no concede acceso a sus datos.</p></div>
-                : (!navigationAllowed(moduloActivo, can, isModuleEnabled, platformCan) || (moduloActivo === 'Bancos' && !banksSectionAllowed(tabActiva, can)))
+                : (!modulosPermitidos.includes(moduloActivo) || !navigationAllowed(moduloActivo, can, isModuleEnabled, platformCan) || (moduloActivo === 'Bancos' && !banksSectionAllowed(tabActiva, can)))
                 ? <AccesoRestringido modulo={moduloActivo} />
                 : renderModulo(moduloActivo, tabActiva, user, setTabActiva)
               }

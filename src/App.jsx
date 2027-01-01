@@ -3,7 +3,7 @@ import MainLayout from './components/MainLayout';
 import Login from './components/Login';
 
 function AppContent() {
-  const { user, loading, isPasswordRecovery } = useAuth();
+  const { user, loading, isPasswordRecovery, navigationScope } = useAuth();
 
   if (loading) {
     return (
@@ -27,7 +27,7 @@ function AppContent() {
         }} />
         <div style={{ textAlign: 'center' }}>
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.875rem', fontWeight: 600, margin: 0 }}>
-            Iniciando plataforma (Supabase Auth)
+            {navigationScope === 'platform' ? 'Iniciando sesión en Plataforma' : 'Iniciando sesión en Organización'}
           </p>
           <p style={{ color: 'rgba(255,255,255,0.25)', fontSize: '0.75rem', marginTop: '0.25rem' }}>
             Vegen Digital · HORECA Modular

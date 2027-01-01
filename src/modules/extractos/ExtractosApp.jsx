@@ -89,7 +89,7 @@ function FinanceWorkspace({ tabActiva }) {
   function changeFilters(next) { setFilters(next); setPage(1); setSuggestionGroup(''); setSelected([]); setConfirmOpen(false); }
   if (tabActiva === 'Gráficas' || tabActiva === 'Métricas') return <>{error && <p role="alert">{error}</p>}<ExtractosGraficas movements={movements} /></>;
   if (tabActiva === 'Resumen' && !reviewFromSummary) return <>{error && <p role="alert">{error}</p>}{loading && <p role="status">Cargando…</p>}<ExtractosResumen movements={movements} onReview={can('banks.consolidated.view') ? nextCurrency => { changeFilters({ ...emptyFilters(), currency: nextCurrency }); setReviewFromSummary(true); } : undefined} /></>;
-  return <div className="p-3 space-y-2 text-sm text-gray-900">
+  return <div className="banking-view p-3 space-y-2 text-sm text-gray-900">
     {tabActiva === 'Resumen' && <button className="text-sm text-emerald-800 underline" onClick={() => setReviewFromSummary(false)}>Volver al resumen</button>}
     <header className="flex flex-wrap justify-between gap-3 items-center"><div><h2 className="text-base font-semibold">Movimientos bancarios</h2></div>
       <div className="flex gap-2 flex-wrap">{(manageAccounts || manageCategories || manageParties) && <button disabled={!organizationId} className="border border-gray-200 rounded-lg px-3 py-1.5" onClick={() => setCatalogOpen(true)}>Cuentas y categorías</button>}{manageRules && <button disabled={!manageRules} className="border border-gray-200 rounded-lg px-3 py-1.5" onClick={() => { setRuleExample(null); setRulesOpen(true); }}>Reglas</button>}{importing && <button disabled={!importing} className="bg-emerald-700 text-white rounded-lg px-3 py-1.5" onClick={() => setImportOpen(true)}>Cargar</button>}</div>

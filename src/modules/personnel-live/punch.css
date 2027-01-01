@@ -56,3 +56,24 @@ body { margin: 0; }
 .punch-menu a svg{color:#07533c;flex-shrink:0}.punch-chevron{margin-left:auto;color:#657185;font-size:25px;line-height:1}
 .punch-variance{margin:8px 0;color:#142235;font-size:16px;font-weight:650}
 .punch-success{margin-top:18px}.punch-success .punch-time{margin-bottom:6px}
+
+.punch-app [hidden]{display:none!important}
+.punch-authenticated{padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+.punch-authenticated .punch-panel{background:#14263a;border-color:#344b60;color:#f4f7fb}
+.punch-authenticated .punch-caption,.punch-authenticated .punch-variance{color:#d0dbeb}
+.punch-authenticated .punch-error{color:#ffb9ad}
+.punch-authenticated .punch-menu button{display:flex;align-items:center;gap:12px;min-height:55px;width:100%;background:#ffc339;border-color:#ffc339;color:#142235;text-align:left;font-size:16px}
+.punch-authenticated .punch-menu button:hover{background:#f3b82d}
+.punch-authenticated .punch-secondary{background:transparent;color:#f4f7fb;border-color:#71839b}
+.punch-authenticated .punch-secondary:hover{background:#233a50}
+.punch-bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:20;display:flex;justify-content:center;gap:3px;padding:8px 8px max(8px,env(safe-area-inset-bottom));background:#0d172a;border-top:1px solid #344b60}
+.punch-bottom-nav button{min-width:0;max-width:130px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:transparent;color:#d0dbeb;border-color:transparent;font-size:12px;padding:6px 3px;min-height:52px}
+.punch-bottom-nav button[aria-current]{background:#ffc339;color:#142235;border-color:#ffc339}
+.punch-bottom-nav button>span{font-size:22px;line-height:23px}
+.punch-bottom-nav button:hover:not([aria-current]){background:#233a50}
+.punch-app.punch-embedded{height:100dvh;min-height:0;padding:0 0 calc(74px + env(safe-area-inset-bottom));gap:0;justify-content:stretch}
+.punch-module{display:flex;flex:1;min-height:0;flex-direction:column;width:100%;background:#fff}
+.punch-module iframe{width:100%;flex:1;min-height:0;border:0}
+.punch-module-fallback{font-size:12px;text-align:center;padding:5px;color:#42536a}
+
+.punch-module-notice{margin:auto;text-align:center;padding:24px;max-width:360px;color:#142235}

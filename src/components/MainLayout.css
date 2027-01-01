@@ -63,3 +63,24 @@
   .shell-module-navigation { flex-basis: 100%; }
   .shell-profile { margin-left: auto; max-width: 100%; }
 }
+
+/* Operational pages use the whole mobile viewport, not a compressed desktop sidebar. */
+.shell-layout .shell-content,.shell-layout .shell-body,.shell-content-panel{min-width:0}
+.shell-mobile-sections{display:none}
+@media(max-width:768px){
+  .shell-layout .shell-sidebar{display:none!important}
+  .shell-layout .shell-content{width:100%;padding:12px!important;overflow-x:hidden}
+  .shell-layout .shell-content-panel{padding:10px!important;min-height:0!important;border-radius:14px!important}
+  .shell-layout .shell-header{flex-shrink:0;gap:5px}
+  .shell-mobile-sections:not(:empty){display:flex;gap:6px;padding:7px 10px;overflow-x:auto;flex-shrink:0;background:var(--c-surface);border-bottom:1px solid var(--c-border)}
+  .shell-mobile-sections button{flex:none;white-space:nowrap;min-height:40px;padding:7px 12px;border:1px solid var(--c-border);border-radius:8px;background:var(--c-surface);color:var(--c-text-1)}
+  .shell-mobile-sections button[aria-current]{background:#0f172a;color:#fff}
+  .shell-content-panel .overflow-x-auto{max-width:100%;min-width:0}
+  .shell-content-panel .banking-view{padding:4px;min-width:0;max-width:100%}
+  .banking-view header{flex-wrap:wrap;gap:8px}
+  .banking-view header input,.banking-view header select{max-width:100%}
+  .banking-view .banking-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .banking-cards>div{min-width:0;padding:4px}
+  .banking-cards strong{font-size:clamp(13px,4vw,18px);overflow-wrap:anywhere}
+  .banking-operating{grid-template-columns:1fr!important}
+}
