@@ -43,6 +43,54 @@ describe('Personnel backend HTTP boundary and scrypt credentials',()=>{
  it('propagates the action-specific database authorization denial',async()=>{
   mocks.rpc.mockResolvedValue({data:null,error:{message:'ACCESS_DENIED'}});const res=response();await adminHandler(request({action:'snapshot',organizationId:org,unitId:unit},true),res);expect(res.code).toBe(403);expect(mocks.rpc).toHaveBeenCalledWith('personnel_admin_command',{p_org:org,p_unit:unit,p_action:'snapshot',p_body:{}});
  });
+
+ it('identifies an employee without an implicit punch and gives a separate secure cookie',async()=>{
+  mocks.rpc.mockImplementation(async(_name,params)=>{
+   if(params.p_action==='context')return {data:{org},error:null};
+   if(params.p_action==='login.prepare')return {data:{attemptId:'attempt',hash:stored},error:null};
+   if(params.p_action==='login.finish')return {data:{firstName:'Synthetic',timeZone:'Europe/Madrid',modules:['compras'],newDevice:true},error:null};
+   throw new Error('Unexpected RPC');
+  });
+  const res=response();await punchHandler(request({action:'identify',pin:'1842'}),res);
+  expect(res.code).toBe(200);expect(res.body).toEqual({firstName:'Synthetic',timeZone:'Europe/Madrid',modules:['compras']});
+  expect(res.headers['Set-Cookie']).toMatch(/^__Host-personnel-pwa=.*HttpOnly; Secure; SameSite=Strict/);
+  expect(mocks.rpc.mock.calls.map(call=>call[1].p_action)).toEqual(['context','login.prepare','login.finish']);
+ });
+ it('rejects a PWA punch without its separate cookie and cannot enroll as part of a punch',async()=>{
+  mocks.rpc.mockResolvedValue({data:{org},error:null});
+  const res=response();await punchHandler(request({action:'pwaPunch',pin:'1842',requestId:org}),res);
+  expect(res.code).toBe(400);expect(res.body).toEqual({error:'PIN_REJECTED'});
+  expect(mocks.rpc.mock.calls.map(call=>call[1].p_action)).toEqual(['context']);
+ });
+ it('rate-limits PWA punches through the existing PIN gate before executing',async()=>{
+  mocks.rpc.mockImplementation(async(_name,params)=>{
+   const action=params.p_action;
+   if(action==='context')return {data:{org},error:null};
+   if(action==='login.prepare')return {data:{error:'PIN_REJECTED'},error:null};
+   throw new Error('Must not reach punch');
+  });
+  const req=request({action:'pwaPunch',pin:'1842',requestId:org});
+  req.headers.cookie='__Host-personnel-pwa='+ 'B'.repeat(43);
+  const res=response();await punchHandler(req,res);
+  expect(res.code).toBe(400);expect(res.body).toEqual({error:'PIN_REJECTED'});
+  expect(mocks.rpc.mock.calls.map(call=>call[1].p_action)).toEqual(['context','login.prepare']);
+ });
+ it('PWA punch uses verified bound PIN and reports committed schedule variance',async()=>{
+  mocks.rpc.mockImplementation(async(_name,params)=>{
+   const action=params.p_action;
+   if(action==='context')return {data:{org},error:null};
+   if(action==='login.prepare'||action==='punch.prepare')return {data:{attemptId:'attempt',hash:stored},error:null};
+   if(action==='login.finish')return {data:{firstName:'Synthetic',timeZone:'Europe/Madrid',modules:[],newDevice:false},error:null};
+   if(action==='punch.execute')return {data:{id:'punch',kind:'OUT',occurredAt:'2026-11-10T16:53Z',firstName:'Synthetic',timeZone:'Europe/Madrid',expectedAt:'2026-11-10T17:00Z',varianceMinutes:-7},error:null};
+   throw new Error('Unexpected RPC');
+  });
+  const req=request({action:'pwaPunch',pin:'1842',requestId:org});
+  req.headers.cookie='__Host-personnel-pwa='+ 'B'.repeat(43);
+  const res=response();await punchHandler(req,res);
+  expect(res.code).toBe(200);expect(res.body).toMatchObject({kind:'OUT',varianceMinutes:-7});
+  expect(mocks.rpc.mock.calls.map(call=>call[1].p_action)).toEqual(['context','login.prepare','login.finish','punch.prepare','punch.execute']);
+  expect(res.headers['Set-Cookie']).toBeUndefined();
+ });
  it('fails closed when disabled or cross-origin; cookie cannot become permanent URL state',()=>{
   expect(cookieHeader('secret')).not.toContain('http');expect(()=>secureRequest({...request({}),headers:{origin:'https://foreign.invalid'}},response() as Response)).toThrow('DENIED');
   vi.stubEnv('PERSONNEL_BACKEND_ENABLED','false');expect(()=>secureRequest(request({}),response())).toThrow('SERVER_NOT_CONFIGURED');

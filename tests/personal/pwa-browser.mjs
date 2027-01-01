@@ -27,26 +27,54 @@ await page.route('**/api/personnel-punch',async route=>{
 });
 const pass=name=>{checks.push(name);console.log('PASS '+name);};
 const enter=async()=>{for(const key of '1842')await page.getByRole('button',{name:key,exact:true}).click();};
+const punch=async()=>{const before=requests.filter(r=>r.action==='punch').length;await enter();await page.getByRole('button',{name:'Fichar',exact:true}).waitFor();assert.equal(requests.filter(r=>r.action==='punch').length,before,'Entering PIN must never write attendance');await page.getByRole('button',{name:'Fichar',exact:true}).click();};
+const lock=async()=>{await page.getByRole('button',{name:'Cerrar sesión',exact:true}).click();await page.getByRole('heading',{name:'Introduce tu PIN'}).waitFor();};
 try{
  const base=process.env.PERSONNEL_PWA_TEST_URL||'http://127.0.0.1:5195';
+ // Installation must be visible before activation and independent of attendance.
+ await page.addInitScript(() => {
+  window.addEventListener('beforeinstallprompt', event => {
+   if (event.isTrusted) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+ });
+ await page.goto(base+'/personal/fichaje/');
+ const download=page.getByRole('button',{name:'Descargar aplicación'});
+ await download.waitFor();
+ await download.click();
+ await page.getByText(/abre el enlace en Safari/).waitFor();
+ await page.getByText(/abre el enlace en Chrome/).waitFor();
+ assert.equal(requests.filter(r=>r.action==='punch'||r.action==='activate').length,0);
+ await page.evaluate(()=>{
+  const e=new Event('beforeinstallprompt',{cancelable:true});
+  e.prompt=async()=>{document.body.dataset.installPrompted='yes';};
+  e.userChoice=Promise.resolve({outcome:'accepted'});
+  window.dispatchEvent(e);
+ });
+ await page.waitForFunction(()=>!document.querySelector('.punch-install-button')?.hasAttribute('aria-expanded'));
+ await download.click();
+ await page.waitForFunction(()=>document.body.dataset.installPrompted==='yes');
+ await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+ await download.waitFor({state:'hidden'});
+ pass('Public install button, manual iPhone/Android fallback, native prompt and installed state; no punch or activation');
+ requests.length=0;
  await page.goto(base+'/personal/fichaje/#activate='+'A'.repeat(43));await page.getByRole('heading',{name:'Introduce tu PIN'}).waitFor();
  assert.equal(new URL(page.url()).hash,'');assert.equal(await page.getByRole('navigation').count(),0);assert.equal(await page.locator('aside').count(),0);
- assert.equal(requests[0].action,'activate');pass('One-time fragment removed; dedicated entry has no auth/admin shell');
+ assert.equal(requests[0].action,'activate');assert.equal(await page.getByText('Recordatorios de tu turno',{exact:true}).count(),0);assert.equal(await page.getByText('Permisos / Vacaciones y comunicaciones',{exact:true}).count(),0);pass('One-time fragment removed; dedicated entry has no auth/admin shell');
  await page.reload();await page.getByRole('heading',{name:'Introduce tu PIN'}).waitFor();pass('Reload resumes server-authorized device session without local credential storage');
  for(const width of [375,390,430]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
  pass('375 / 390 / 430 fit without overflow');
- await enter();await page.getByRole('heading',{name:'Entrada registrada'}).waitFor();await page.waitForTimeout(4700);await page.getByRole('heading',{name:'Introduce tu PIN'}).waitFor();
- await enter();await page.getByRole('heading',{name:'Salida registrada'}).waitFor();await page.getByRole('button',{name:'Añadir observación'}).click();await page.getByLabel('Observación').fill('Synthetic note');await page.getByRole('button',{name:'Guardar observación'}).click();await page.getByRole('heading',{name:'Introduce tu PIN'}).waitFor();pass('IN / OUT confirmations and separate optional observation');
+ await punch();await page.getByRole('heading',{name:'Entrada registrada'}).waitFor();await lock();
+ await punch();await page.getByRole('heading',{name:'Salida registrada'}).waitFor();await page.getByRole('button',{name:'Añadir observación'}).click();await page.getByLabel('Observación').fill('Synthetic note');await page.getByRole('button',{name:'Guardar observación'}).click();await page.getByRole('button',{name:'Añadir observación'}).waitFor();await lock();pass('PIN never writes attendance; explicit Fichar, IN / OUT confirmations and optional observation');
  assert(requests.filter(r=>r.action==='punch').every(r=>Object.keys(r).sort().join(',')==='action,pin,requestId'));pass('No client employee, tenant, unit, timestamp or authority supplied by punch UI');
  await page.screenshot({path:resolve(artifacts,'punch-mobile.png'),fullPage:true});
  await page.evaluate(async()=>{await navigator.serviceWorker.ready;});offline=true;await context.setOffline(true);
  // Offline request fails instead of confirming, storing or replaying a punch.
- await enter();await page.getByRole('alert').filter({hasText:'No hay conexión. No se pudo registrar el fichaje.'}).waitFor();assert.equal(punches,2);
+ await punch();await page.getByRole('alert').filter({hasText:'No hay conexión. No se pudo registrar el fichaje.'}).waitFor();assert.equal(punches,2);
  offline=false;await context.setOffline(false);assert.equal(punches,2);pass('Offline punch fails visibly and is never queued');
- uncertain=true;await enter();await page.getByRole('alert').filter({hasText:'No se pudo completar'}).waitFor();
+ uncertain=true;await punch();await page.getByRole('alert').filter({hasText:'No se pudo completar'}).waitFor();
  const pending=requests.filter(r=>r.action==='punch').at(-1).requestId;
- await enter();await page.getByRole('heading',{name:'Entrada registrada'}).waitFor();assert.equal(requests.filter(r=>r.action==='punch').at(-1).requestId,pending);assert.equal(punches,3);pass('Uncertain server delivery retries one idempotency key instead of toggling attendance');
+ await punch();await page.getByRole('heading',{name:'Entrada registrada'}).waitFor();assert.equal(requests.filter(r=>r.action==='punch').at(-1).requestId,pending);assert.equal(punches,3);pass('Uncertain server delivery retries one idempotency key instead of toggling attendance');
  revoked=true;await page.reload();await page.getByRole('alert').filter({hasText:'revocado'}).waitFor();assert.equal(await page.getByRole('button',{name:'1',exact:true}).count(),0);pass('Revoked device reload fails closed');
- const manifest=JSON.parse(readFileSync('public/personal/fichaje/manifest.webmanifest','utf8'));assert.equal(manifest.display,'standalone');assert.equal(manifest.start_url,'/personal/fichaje/');
+ const manifest=JSON.parse(readFileSync('public/personal/fichaje/manifest.webmanifest','utf8'));assert.equal(manifest.display,'standalone');assert.equal(manifest.start_url,'/personal/fichaje/');assert.equal(manifest.short_name,'Maravillas');assert(manifest.icons.every(i=>i.src.includes('maravillas-icon-')));
  assert.deepEqual(errors,[]);writeFileSync(resolve(artifacts,'evidence.json'),JSON.stringify({status:'PASS',synthetic:true,apiMocked:true,checks,errors},null,2));
 }catch(error){await page.screenshot({path:resolve(artifacts,'failure.png'),fullPage:true});console.error((await page.locator('body').innerText()).slice(0,2000));throw error;}finally{await browser.close();}
