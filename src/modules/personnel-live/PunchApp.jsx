@@ -1,58 +1,163 @@
 import { useEffect, useRef, useState } from 'react';
 import { deviceRequest } from './deviceClient';
-import HrEmployee from './hr/HrEmployee';
-import {hrEnabled} from './hr/shared';
-import PushOptIn from './notifications/PushOptIn';
 import './punch.css';
 
-const errors = { OFFLINE: 'No hay conexión. No se pudo registrar el fichaje.', PIN_REJECTED: 'No se ha podido validar el PIN. Compruébalo o espera un minuto.', INVALID_DEVICE: 'Este dispositivo no está activado o ha sido revocado. Solicita una nueva activación.', DUPLICATE_PUNCH: 'El fichaje anterior ya está registrado. Espera unos segundos.', SERVER_NOT_CONFIGURED: 'El servicio de fichaje aún no está habilitado.' };
-export default function PunchApp() {
-  const [session, setSession] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true), [pin, setPin] = useState(''), [result, setResult] = useState(null), [note, setNote] = useState(null), [now, setNow] = useState(new Date()), [install, setInstall] = useState(null);
-  const input = useRef(null), pending = useRef(false), requestId = useRef(sessionStorage.getItem('personnel-pending-request')), lastPin = useRef(null);
-  const fail = err => setError(errors[err.message] || 'No se pudo completar la operación. Vuelve a intentarlo.');
+const errors = {
+  OFFLINE: 'No hay conexión. No se pudo confirmar la operación.',
+  PIN_REJECTED: 'No se ha podido validar el PIN. Compruébalo o consulta con administración.',
+  DUPLICATE_PUNCH: 'El fichaje anterior ya está registrado. Espera unos segundos.',
+  SERVER_NOT_CONFIGURED: 'El servicio de fichaje aún no está habilitado.',
+  PWA_NOT_CONFIGURED: 'El acceso por PIN todavía no está habilitado para esta unidad.'
+};
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function InstallPwa() {
+  const [installed, setInstalled] = useState(isStandalone);
+  const [install, setInstall] = useState(null);
+  const [showHelp, setShowHelp] = useState(false);
+  const [prompting, setPrompting] = useState(false);
   useEffect(() => {
-    let active = true;
-    const token = new URLSearchParams(location.hash.slice(1)).get('activate');
-    // Remove the one-time bearer before any network call, analytics or referrer.
-    if (location.hash) history.replaceState(null, '', '/personal/fichaje/');
-    const ready = async () => {
-      try { if (token) await deviceRequest('activate', { token }); const context = await deviceRequest('session'); if (active) setSession(context); }
-      catch (err) { if (active) fail(err); }
-      finally { if (active) setBusy(false); }
+    const mode = window.matchMedia('(display-mode: standalone)');
+    const onPrompt = event => { event.preventDefault(); setInstall(event); };
+    const onInstalled = () => { setInstalled(true); setInstall(null); setShowHelp(false); };
+    const onModeChange = () => { if (isStandalone()) onInstalled(); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    mode.addEventListener?.('change', onModeChange);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+      mode.removeEventListener?.('change', onModeChange);
     };
-    ready(); return () => { active = false; };
   }, []);
-  useEffect(() => { const timer = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(timer); }, []);
-  useEffect(() => { if (!result) return; const timer = setTimeout(() => { setResult(null); setNote(null); setPin(''); input.current?.focus(); }, note === null ? 4500 : 60000); return () => clearTimeout(timer); }, [result, note]);
-  useEffect(() => {
-    const listener = event => { event.preventDefault(); setInstall(event); };
-    window.addEventListener('beforeinstallprompt', listener); return () => window.removeEventListener('beforeinstallprompt', listener);
-  }, []);
-  async function enter(value) {
-    if (pending.current || result || !session) return;
-    const digits = value.replace(/\D/g, '').slice(0, 4); setPin(digits); setError('');
-    if (digits.length < 4) return;
-    pending.current = true; setBusy(true);
-    // Keep only an in-memory request id after uncertain network delivery. Same
-    // PIN retry reuses it, so a lost success response cannot toggle into OUT.
-    if (!requestId.current || (lastPin.current && lastPin.current !== digits)) requestId.current = crypto.randomUUID();
-    sessionStorage.setItem('personnel-pending-request', requestId.current);
-    lastPin.current = digits;
+  async function download() {
+    if (!install) { setShowHelp(value => !value); return; }
+    setPrompting(true); setInstall(null);
     try {
-      const response = await deviceRequest('punch', { pin: digits, requestId: requestId.current });
-      setResult(response); requestId.current = null; lastPin.current = null; sessionStorage.removeItem('personnel-pending-request');
-    } catch (err) {
-      fail(err);
-      if (err.message === 'INVALID_DEVICE') setSession(null);
-      if (['PIN_REJECTED', 'INVALID_DEVICE', 'DUPLICATE_PUNCH', 'DENIED', 'INVALID_INPUT', 'SERVER_NOT_CONFIGURED', 'METHOD_NOT_ALLOWED'].includes(err.message)) { requestId.current = null; lastPin.current = null; sessionStorage.removeItem('personnel-pending-request'); }
-    } finally { setPin(''); pending.current = false; setBusy(false); }
+      await install.prompt();
+      const choice = await install.userChoice;
+      if (choice?.outcome !== 'accepted') setShowHelp(true);
+    } catch { setShowHelp(true); }
+    finally { setPrompting(false); }
   }
-  const formatted = session ? new Intl.DateTimeFormat('es-ES', { timeZone: session.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now) : '—';
-  return <main className="punch-app"><header><img src="/personal/fichaje/el-criollo-logo.jpg" alt="El Criollo" width="510" height="289" /><span>HORECA Personal</span></header>
-    <section><p className="punch-unit">{session ? `${session.organization} · ${session.unit}` : 'Fichaje de personal'}</p><div className="punch-time">{formatted}</div>{session && <p className="punch-date">{new Intl.DateTimeFormat('es-ES', { timeZone: session.timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(now)}</p>}
-      {result ? <div className="punch-success" role="status"><span aria-hidden="true">✓</span><h1>Hola, {result.firstName}</h1><h2>{result.kind === 'IN' ? 'Entrada registrada' : 'Salida registrada'}</h2><p>{new Intl.DateTimeFormat('es-ES', { timeZone: session.timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(result.occurredAt))}</p>{note === null ? <button onClick={() => setNote('')}>Añadir observación</button> : <form onSubmit={async e => { e.preventDefault(); if (pending.current) return; pending.current = true; try { await deviceRequest('observe', { punchId: result.id, observation: note }); setNote(null); setResult(null); } catch (err) { fail(err); } finally { pending.current = false; } }}><label>Observación<textarea autoFocus required maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label><button type="submit">Guardar observación</button><button type="button" onClick={() => { setResult(null); setNote(null); }}>Cancelar</button></form>}</div>
-        : session ? <><h1>Introduce tu PIN</h1><label className="punch-hidden" htmlFor="punch-pin">PIN de cuatro dígitos</label><input ref={input} id="punch-pin" type="password" inputMode="numeric" autoComplete="off" disabled={busy} maxLength={4} value={pin} onChange={e => enter(e.target.value)} /><div className="punch-dots" aria-hidden="true">{[0, 1, 2, 3].map(i => <span key={i}>{pin.length > i ? '●' : '○'}</span>)}</div><div className="punch-keypad">{['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Borrar', '0', '←'].map(key => <button disabled={busy} key={key} aria-label={key === '←' ? 'Borrar último dígito' : key} onClick={() => enter(key === 'Borrar' ? '' : key === '←' ? pin.slice(0, -1) : pin + key)}>{key}</button>)}</div></> : <p>{busy ? 'Comprobando dispositivo…' : 'Abre el enlace de activación facilitado por administración.'}</p>}
-      <p className="punch-error" role="alert">{error}</p>{busy && session && <p role="status">Registrando…</p>}
-    </section><footer>{session && hrEnabled && <HrEmployee />}{session && (import.meta.env.VITE_APP_ENV !== 'production' || import.meta.env.VITE_PERSONNEL_PUSH_ENABLED === 'true') && <PushOptIn />}{install ? <button onClick={async () => { await install.prompt(); setInstall(null); }}>Instalar HORECA Personal</button> : <details><summary>Instalar en mi móvil</summary><p>Android: menú del navegador → Instalar aplicación. iPhone: Safari → Compartir → Añadir a pantalla de inicio.</p></details>}<small>Un fichaje solo se confirma cuando el servidor lo ha guardado.</small></footer>
+  if (installed) return null;
+  return <div className="punch-install">
+    <button className="punch-install-button" type="button" disabled={prompting} onClick={download}
+      aria-expanded={install ? undefined : showHelp} aria-controls="punch-install-help">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+      Descargar aplicación
+    </button>
+    <div id="punch-install-help" className="punch-install-help" hidden={!showHelp}>
+      <p><strong>iPhone:</strong> abre el enlace en Safari, toca Compartir y elige Añadir a pantalla de inicio.</p>
+      <p><strong>Android:</strong> abre el enlace en Chrome, toca el menú ⋮ y elige Instalar aplicación o Añadir a pantalla de inicio.</p>
+      <p>Si recibiste el enlace por WhatsApp, ábrelo en el navegador indicado.</p>
+    </div>
+  </div>;
+}
+
+
+
+const moduleLinks = [
+  { key: 'compras', label: 'Compras', icon: 'shopping', href: 'https://vegendigital.com/sistemas/comprasWS/' },
+  { key: 'finanzas', label: 'Finanzas', icon: 'finance', href: 'https://ecfinanzas-alpha.vercel.app/' },
+  { key: 'personal', label: 'Personal', icon: 'people', href: 'https://horecamodular.vercel.app/?module=Personal&section=Hoy' }
+];
+function ModuleIcon({ kind }) {
+  return <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {kind === 'shopping' ? <><path d="M3 3h2l2.3 12h12l2-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></> :
+      kind === 'finance' ? <><path d="M3 3v18h18M7 15l4-4 4 3 5-7M16 7h4v4"/></> :
+      <><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M17 15a4 4 0 0 1 4 4v1"/></>}
+  </svg>;
+}
+function messageFor(result) {
+  if (result.varianceMinutes === null || result.varianceMinutes === undefined) return 'No hay un horario programado asociado a este fichaje.';
+  const difference = result.varianceMinutes;
+  if (difference === 0) return 'Has fichado en el horario correcto.';
+  const amount = Math.abs(difference);
+  return `Has fichado ${amount} ${amount === 1 ? 'minuto' : 'minutos'} ${difference < 0 ? 'antes' : 'después'} del horario previsto.`;
+}
+export default function PunchApp() {
+  const [pin, setPin] = useState(''), [identity, setIdentity] = useState(null), [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const input = useRef(null), pending = useRef(false), epoch = useRef(0);
+  const requestId = useRef(null);
+  function lock() {
+    epoch.current += 1; setPin(''); setIdentity(null); setResult(null); setError('');
+    input.current?.focus();
+  }
+  useEffect(() => {
+    // Strip legacy activation fragments; the common PWA link no longer needs one.
+    if (location.hash) history.replaceState(null, '', '/personal/fichaje/');
+    const hide = () => { if (document.hidden) lock(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
+  useEffect(() => {
+    if (!identity) return;
+    const timer = setTimeout(lock, 120000);
+    return () => clearTimeout(timer);
+  }, [identity]);
+  const fail = err => setError(errors[err.message] || 'No se pudo confirmar la operación. Vuelve a intentarlo.');
+  async function identify(digits) {
+    if (pending.current) return;
+    const current = epoch.current;
+    pending.current = true; setBusy(true); setError('');
+    try {
+      const verified = await deviceRequest('identify', { pin: digits });
+      if (current === epoch.current && !document.hidden) setIdentity(verified);
+    } catch (err) {
+      if (current === epoch.current) { setPin(''); fail(err); }
+    } finally { pending.current = false; setBusy(false); }
+  }
+  function enter(value) {
+    if (pending.current || identity) return;
+    const digits = value.replace(/\D/g, '').slice(0,4);
+    setPin(digits); setError('');
+    if (digits.length === 4) void identify(digits);
+  }
+  async function punch() {
+    if (!identity || result || pin.length !== 4 || pending.current) return;
+    const current = epoch.current;
+    pending.current = true; setBusy(true); setError('');
+    if (!requestId.current) {
+      requestId.current = sessionStorage.getItem('personnel-pwa-pending') || crypto.randomUUID();
+      sessionStorage.setItem('personnel-pwa-pending', requestId.current);
+    }
+    try {
+      const answer = await deviceRequest('pwaPunch', { pin, requestId: requestId.current });
+      sessionStorage.removeItem('personnel-pwa-pending'); requestId.current = null;
+      if (current === epoch.current && !document.hidden) { setResult(answer); setPin(''); }
+    } catch (err) {
+      if (['PIN_REJECTED','DUPLICATE_PUNCH','DENIED','INVALID_INPUT','PWA_NOT_CONFIGURED','SERVER_NOT_CONFIGURED'].includes(err.message)) {
+        sessionStorage.removeItem('personnel-pwa-pending'); requestId.current = null;
+      }
+      if (current === epoch.current) {
+        if (err.message === 'PIN_REJECTED') { setPin(''); setIdentity(null); }
+        fail(err);
+      }
+    } finally { pending.current = false; setBusy(false); }
+  }
+  const formatTime = instant => new Intl.DateTimeFormat('es-ES',{timeZone: result?.timeZone || identity?.timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(instant));
+  return <main className="punch-app">
+    <div className="punch-brand punch-brand-maravillas"><img src="/personal/fichaje/maravillas-logo.png" alt="Taquería Maravillas" width="720" height="454" /></div>
+    <InstallPwa />
+    <section className="punch-panel" aria-label={identity ? 'Menú personal' : 'Acceso de personal'}>
+      {!identity ? <>
+        <h1>Bienvenido</h1>
+        <h2 className="punch-caption">Introduce tu PIN</h2>
+        <label className="punch-hidden" htmlFor="punch-pin">PIN de cuatro dígitos</label>
+        <input ref={input} id="punch-pin" type="password" inputMode="numeric" autoComplete="off" disabled={busy} maxLength={4} value={pin} onChange={e=>enter(e.target.value)} />
+        <div className="punch-dots" aria-hidden="true">{[0,1,2,3].map(i=><span className={pin.length>i?'filled':''} key={i}/>)}</div>
+        <div className="punch-keypad">{['1','2','3','4','5','6','7','8','9','Borrar','0','←'].map(key=><button type="button" disabled={busy} key={key} aria-label={key==='←'?'Borrar último dígito':key} onClick={()=>enter(key==='Borrar'?'':key==='←'?pin.slice(0,-1):pin+key)}>{key}</button>)}</div>
+        {busy&&<p role="status" className="punch-caption">Comprobando PIN…</p>}
+      </> : <>
+        <h1>Hola, {identity.firstName}</h1>
+        {!result ? <button type="button" className="punch-primary punch-clock" disabled={busy} onClick={punch}><svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path strokeLinecap="round" d="M12 7v5l3 2"/></svg>{busy?'Registrando…':'Fichar'}</button> :
+        <div className="punch-success" role="status"><span className="punch-success-icon" aria-hidden="true">✓</span><h2>{result.kind==='IN'?'Entrada registrada':'Salida registrada'}</h2><p className="punch-time">{formatTime(result.occurredAt)}</p><p className="punch-variance">{messageFor(result)}</p>{result.expectedAt&&<p className="punch-caption">Horario previsto: {formatTime(result.expectedAt)}</p>}</div>}
+        <div className="punch-menu">{moduleLinks.filter(m=>identity.modules?.includes(m.key)).map(m=><a key={m.key} href={m.href} target="_blank" rel="noopener noreferrer"><ModuleIcon kind={m.icon}/><span>{m.label}</span><span aria-hidden="true" className="punch-chevron">›</span></a>)}</div>
+        <button type="button" className="punch-secondary" disabled={busy} onClick={lock}>Cerrar sesión</button>
+      </>}
+      {error&&<p className="punch-error" role="alert">{error}</p>}
+      {!identity && error && <a className="punch-secondary" href="/personal/fichaje/?legacy=1">Usar acceso anterior</a>}
+    </section>
   </main>;
 }

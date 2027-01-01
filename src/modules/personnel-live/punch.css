@@ -1,29 +1,58 @@
-:root { font-family: system-ui, sans-serif; color: #142235; background: #f7f8fa; font-synthesis: none; }
+:root { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif; color: #142235; background: #0d172a; font-synthesis: none; }
 * { box-sizing: border-box; }
 body { margin: 0; }
-.punch-app { min-height: 100dvh; display: flex; flex-direction: column; }
-.punch-app header { padding: 16px 24px; background: white; color: #142235; border-bottom: 1px solid #e5e7eb; display: flex; gap: 12px; align-items: center; font-size: 14px; font-weight: 700; }
-.punch-app header img { width: 112px; height: auto; object-fit: contain; flex: 0 0 auto; border-radius: 4px; }
-.punch-app section { width: min(400px,100%); margin: auto; text-align: center; padding: 20px 24px; }
-.punch-unit { color: #536278; font-size: 14px; overflow-wrap: anywhere; }
-.punch-time { font-size: clamp(54px,14vw,76px); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -3px; }
-.punch-date { color: #536278; font-size: 14px; margin-top: 6px; }
-.punch-app h1 { font-size: 22px; margin: 24px 0 14px; }
-.punch-app h2 { font-size: 20px; }
-.punch-app button { min-height: 48px; padding: 10px; background: white; color: #142235; border: 1px solid #d6dee8; border-radius: 10px; font: 600 14px system-ui; cursor: pointer; }
-.punch-keypad { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
-.punch-keypad button { min-height: 66px; font-size: 24px; }
-.punch-keypad button:nth-last-child(3), .punch-keypad button:last-child { font-size: 14px; }
-.punch-dots { display: flex; gap: 22px; justify-content: center; font-size: 26px; margin: 20px 0; }
-#punch-pin, .punch-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; }
-#punch-pin:focus-visible + .punch-dots { outline: 3px solid #2563eb; border-radius: 8px; outline-offset: 5px; }
-.punch-app :focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
-.punch-error { color: #a62b25; font-size: 14px; min-height: 36px; line-height: 1.5; }
-.punch-success > span { color: #196240; font-size: 54px; display: block; }
-.punch-app textarea { width: 100%; min-height: 110px; padding: 12px; font: inherit; border-radius: 10px; border: 1px solid #cbd5e1; margin: 12px 0; }
-.punch-app footer { padding: 12px 24px; color: #536278; font-size: 12px; text-align: center; width: min(430px,100%); margin: 0 auto; }
-.punch-app footer small { display: block; margin: 12px 0; }
-.punch-app button:disabled { opacity: .5; cursor: wait; }
+.punch-app { min-height: 100dvh; display: flex; align-items: center; flex-direction: column; padding: max(22px,env(safe-area-inset-top)) 18px max(24px,env(safe-area-inset-bottom)); gap: 16px; background: radial-gradient(ellipse at 80% 0%,#193349 0%,transparent 55%),radial-gradient(#ffffff0b 1px,transparent 1px) 0 0/24px 24px,#0d172a; }
+.punch-brand { width: min(240px,70%); margin: 8px auto 0; text-align: center; }
+.punch-brand img { display:block; width:100%; height:auto; max-height:144px; object-fit:contain; }
+.punch-app .punch-panel { width:min(390px,100%); padding:24px 20px; margin: 0; background:#f7f8fa; border:1px solid #ffffff27; border-radius:22px; box-shadow:0 16px 44px #00101845; text-align:center; }
+.punch-panel h1 { font-size:26px; font-weight:750; letter-spacing:-.7px; margin:0 0 7px; }
+.punch-caption { color:#657185; margin:0; font-size:16px; font-weight:500; line-height:1.45; }
+.punch-app button { min-height:48px; border:1px solid #d4dce7; border-radius:12px; padding:10px 14px; font:600 14px system-ui; background:white; color:#142235; cursor:pointer; touch-action:manipulation; }
+.punch-app button:hover { background:#edf1f5; }
+.punch-app button:active { transform:scale(.98); }
+.punch-app button:disabled { opacity:.55; cursor:wait; }
+.punch-keypad { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+.punch-keypad button { min-height:60px; font-size:24px; font-weight:700; border-radius:12px; }
+.punch-keypad button:nth-last-child(3),.punch-keypad button:last-child { font-size:14px; }
+.punch-dots { display:flex; gap:20px; justify-content:center; margin:24px 0; }
+.punch-dots span { width:13px; height:13px; border:1.5px solid #8391a3; border-radius:100%; background:transparent; }
+.punch-dots .filled { background:#07533c; border-color:#07533c; }
+#punch-pin,.punch-hidden { position:absolute; width:1px; height:1px; opacity:0; }
+#punch-pin:focus-visible + .punch-dots { outline:3px solid #cf961e; border-radius:8px; outline-offset:5px; }
+.punch-app :focus-visible { outline:3px solid #d3a12e; outline-offset:3px; }
+.punch-error { color:#9e2924; font-size:14px; line-height:1.45; margin:14px 0 0; }
+.punch-app .punch-primary,.punch-app .punch-install-button { display:flex; width:100%; align-items:center; justify-content:center; gap:10px; background:#07533c; border-color:#07533c; color:#fff; font-size:16px; }
+.punch-app .punch-primary:hover,.punch-app .punch-install-button:hover { background:#06432f; }
+.punch-app .punch-secondary { display:block; width:100%; margin-top:12px; }
+.punch-confirm { margin-top:16px; }
+.punch-confirm p { margin:10px 0 8px; font-size:14px; color:#536278; }
+.punch-success-icon { width:60px; height:60px; border-radius:50%; display:grid; place-items:center; background:#dceddf; color:#07533c; font-size:32px; font-weight:800; margin:0 auto 14px; }
+.punch-success h2 { font-size:18px; margin:8px 0 0; }
+.punch-time { font-size:48px; font-weight:750; font-variant-numeric:tabular-nums; letter-spacing:-2px; margin:6px 0 16px; }
+.punch-app textarea { width:100%; min-height:100px; padding:12px; font:inherit; border-radius:10px; border:1px solid #cbd5e1; margin:10px 0; }
+.punch-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+.punch-tools { margin-top:16px; padding-top:8px; border-top:1px solid #d6dee8; text-align:left; }
+.punch-tools .hr-pwa { padding:0; margin:6px 0 10px; }
+.punch-tools .hr-pwa button { margin:4px 0; max-width:100%; }
+.punch-reminders { text-align:left; margin-block:12px; overflow-wrap:anywhere; color:#536278; font-size:13px; }
+.punch-reminders input { width:100%; max-width:100%; padding:10px; margin-block:8px; border:1px solid #cbd5e1; border-radius:8px; }
+.punch-install { width:min(390px,100%); margin:0 auto; }
+.punch-app .punch-install-button { border-color:#ffc339; background:#ffc339; color:#142235; }
+.punch-app .punch-install-button:hover { background:#f3b82d; }
+.punch-install-help { margin-top:9px; padding:10px 14px; background:#f7f8fa; border:1px solid #d6dee8; border-radius:12px; color:#142235; font-size:14px; line-height:1.5; }
+.punch-install-help p { margin:6px 0; }
+@media(max-height:740px){.punch-app{padding-top:12px;gap:12px}.punch-brand{width:min(195px,64%);margin-top:0}.punch-brand img{max-height:110px}.punch-app .punch-panel{padding:20px 17px}.punch-dots{margin:18px 0}.punch-keypad button{min-height:52px}}
+@media(min-width:721px){.punch-app{justify-content:center;padding-block:32px}.punch-brand{width:250px}.punch-brand img{max-height:158px}}
+@media(prefers-reduced-motion:reduce){.punch-app button:active{transform:none}}
 
-.punch-reminders { text-align: left; margin-block: 12px; overflow-wrap: anywhere; }
-.punch-reminders input { width: 100%; max-width: 100%; padding: 10px; margin-block: 8px; border: 1px solid #cbd5e1; border-radius: 8px; }
+/* Keep only the current name and symbol from the supplied original artwork. */
+.punch-brand-maravillas{aspect-ratio:720/365;overflow:hidden}
+.punch-brand-maravillas img{width:100%;height:auto;max-height:none;object-fit:initial}
+.punch-app .punch-clock{min-height:67px;margin-top:18px;background:#ffc339;border-color:#ffc339;color:#142235;font-size:20px;font-weight:760}
+.punch-app .punch-clock:hover{background:#f3b82d}
+.punch-menu{display:grid;gap:9px;margin-top:16px}
+.punch-menu:empty{display:none}
+.punch-menu a{display:flex;align-items:center;gap:12px;min-height:55px;padding:11px 14px;border:1px solid #d4dce7;border-radius:12px;background:#fff;color:#142235;text-decoration:none;font-weight:650}
+.punch-menu a svg{color:#07533c;flex-shrink:0}.punch-chevron{margin-left:auto;color:#657185;font-size:25px;line-height:1}
+.punch-variance{margin:8px 0;color:#142235;font-size:16px;font-weight:650}
+.punch-success{margin-top:18px}.punch-success .punch-time{margin-bottom:6px}

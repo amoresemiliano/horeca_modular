@@ -10,6 +10,12 @@ export default async function handler(req: Request, res: Response) {
     const allowed = await client.rpc('personnel_admin_allowed', { org, unit });
     if (allowed.error || allowed.data !== true) throw new Error('ACCESS_DENIED');
     const payload = body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload) ? body.payload as Record<string, unknown> : {};
+    if (action === 'pwa.access.get' || action === 'pwa.access.save') {
+      if (!unit || !UUID.test(String(payload.employeeId))) throw new Error('INVALID_INPUT');
+      if (action === 'pwa.access.save' && (!Array.isArray(payload.modules) || payload.modules.length > 3 || payload.modules.some(m => !['compras','finanzas','personal'].includes(String(m))))) throw new Error('INVALID_INPUT');
+      const result = await rpc(client, 'personnel_pwa_admin', { p_org: org, p_unit: unit, p_action: action.slice(4), p_body: { employeeId: payload.employeeId, ...(action === 'pwa.access.save' ? { modules: payload.modules } : {}) } });
+      res.status(200).json(result); return;
+    }
     if (action === 'pin.reset') {
       if (!UUID.test(String(payload.employeeId))) throw new Error('INVALID_INPUT');
       for (let i = 0; i < 20; i++) {

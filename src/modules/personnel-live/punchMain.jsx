@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
-import PunchApp from './PunchApp';
-// Separate Vite entry: no Supabase Auth, Personnel admin, roster or prototype imports.
+// Preserve existing activation links and the legacy attendance path while transitioning to PIN-only enrollment.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/personal/fichaje/sw.js', { scope: '/personal/fichaje/' }).catch(() => {});
-createRoot(document.getElementById('root')).render(<PunchApp />);
+const legacy = new URLSearchParams(location.search).get('legacy') === '1' || new URLSearchParams(location.hash.slice(1)).has('activate');
+const Entry = legacy ? import('./LegacyPunchApp') : import('./PunchApp');
+Entry.then(({ default: App }) => createRoot(document.getElementById('root')).render(<App />));

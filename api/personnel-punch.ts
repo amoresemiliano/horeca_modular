@@ -1,13 +1,49 @@
 import { cookieHeader, deviceCookie, requestKey, rpc, secureRequest, secretToken, tokenHash, trustedClient, Request, Response } from '../server/personnel/runtime.js';
 import { pinLookup, UUID, verifyPin } from '../server/personnel/security.js';
 
+const pwaCookieName = '__Host-personnel-pwa';
+const pwaCookie = (req: Request) => (typeof req.headers.cookie === 'string' ? req.headers.cookie : '').split(';').map(value => value.trim()).find(value => value.startsWith(pwaCookieName+'='))?.slice(pwaCookieName.length+1) || '';
+const pwaCookieHeader = (token: string) => `${pwaCookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${90*86400}`;
 const dummy = `scrypt:32768:8:1:${'0'.repeat(32)}:${'0'.repeat(64)}`;
 export default async function handler(req: Request, res: Response) {
   try {
     const config = secureRequest(req, res), body = req.body || {}, action = body.action;
-    const fields: Record<string, string[]> = { activate: ['action', 'token'], session: ['action'], punch: ['action', 'pin', 'requestId'], observe: ['action', 'punchId', 'observation'] };
+    const fields: Record<string, string[]> = { activate: ['action', 'token'], session: ['action'], punch: ['action', 'pin', 'requestId'], observe: ['action', 'punchId', 'observation'], identify: ['action', 'pin'], pwaPunch: ['action', 'pin', 'requestId'] };
     if (typeof action !== 'string' || !fields[action] || Object.keys(body).some(key => !fields[action].includes(key))) throw new Error('INVALID_INPUT');
     const client = trustedClient(), ip = requestKey(req);
+    if (action === 'identify' || action === 'pwaPunch') {
+      if (typeof body.pin !== 'string' || !/^\d{4}$/.test(body.pin)) throw new Error('PIN_REJECTED');
+      if (action === 'pwaPunch' && !UUID.test(String(body.requestId))) throw new Error('INVALID_INPUT');
+      const current = pwaCookie(req);
+      const hashed = /^[A-Za-z0-9_-]{43}$/.test(current) ? tokenHash(current) : '';
+      const callPwa = (operation: string, payload: Record<string, unknown> = {}) => rpc(client, 'personnel_pwa_command', { p_action: operation, p_token_hash: hashed, p_ip_key: ip, p_body: payload });
+      const context = await callPwa('context');
+      if (context.error) throw new Error('PWA_NOT_CONFIGURED');
+      const lookup = pinLookup(context.org, body.pin, config.pepper);
+      // Every PWA punch must pass the installed device/IP PIN budget, including
+      // failed guesses. An existing binding is required: a punch can never enroll.
+      if (action === 'pwaPunch') {
+        if (!hashed) throw new Error('PIN_REJECTED');
+        const gate = await callPwa('login.prepare', { lookup });
+        if (gate.error) throw new Error(gate.error === 'PWA_NOT_CONFIGURED' ? 'PWA_NOT_CONFIGURED' : 'PIN_REJECTED');
+        const gateVerified = await verifyPin(body.pin, gate.hash || dummy, config.pepper);
+        const authorization = await callPwa('login.finish', { attemptId: gate.attemptId, verified: gateVerified, newDeviceHash: '' });
+        if (authorization.error || authorization.newDevice !== false) throw new Error('PIN_REJECTED');
+      }
+      const prepared = await callPwa(action === 'identify' ? 'login.prepare' : 'punch.prepare', { lookup, ...(action === 'pwaPunch' ? { requestId: body.requestId } : {}) });
+      if (prepared.error) throw new Error(prepared.error === 'PWA_NOT_CONFIGURED' ? 'PWA_NOT_CONFIGURED' : 'PIN_REJECTED');
+      const verified = await verifyPin(body.pin, prepared.hash || dummy, config.pepper);
+      if (action === 'identify') {
+        const generated = secretToken();
+        const result = await callPwa('login.finish', { attemptId: prepared.attemptId, verified, newDeviceHash: tokenHash(generated) });
+        if (result.error) throw new Error(result.error === 'PWA_NOT_CONFIGURED' ? 'PWA_NOT_CONFIGURED' : 'PIN_REJECTED');
+        if (result.newDevice) res.setHeader('Set-Cookie', pwaCookieHeader(generated));
+        res.status(200).json({ firstName: result.firstName, timeZone: result.timeZone, modules: result.modules }); return;
+      }
+      const result = await callPwa('punch.execute', { attemptId: prepared.attemptId, verified });
+      if (result.error) throw new Error(['DUPLICATE_PUNCH','PWA_NOT_CONFIGURED'].includes(result.error) ? result.error : 'PIN_REJECTED');
+      res.status(200).json({ id: result.id, kind: result.kind, occurredAt: result.occurredAt, firstName: result.firstName, timeZone: result.timeZone, expectedAt: result.expectedAt, varianceMinutes: result.varianceMinutes }); return;
+    }
     if (action === 'activate') {
       if (typeof body.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(body.token)) throw new Error('INVALID_DEVICE');
       const token = secretToken();
@@ -43,8 +79,8 @@ export default async function handler(req: Request, res: Response) {
     res.status(200).json({ id: result.id, kind: result.kind, occurredAt: result.occurredAt, firstName: result.firstName });
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
-    const safe = ['PIN_REJECTED', 'INVALID_DEVICE', 'DUPLICATE_PUNCH', 'SERVER_NOT_CONFIGURED', 'METHOD_NOT_ALLOWED', 'DENIED', 'INVALID_INPUT'];
+    const safe = ['PIN_REJECTED', 'INVALID_DEVICE', 'DUPLICATE_PUNCH', 'SERVER_NOT_CONFIGURED', 'PWA_NOT_CONFIGURED', 'METHOD_NOT_ALLOWED', 'DENIED', 'INVALID_INPUT'];
     if (code === 'INVALID_DEVICE') res.setHeader('Set-Cookie', cookieHeader('', 0));
-    res.status(code === 'METHOD_NOT_ALLOWED' ? 405 : code === 'SERVER_NOT_CONFIGURED' ? 503 : 400).json({ error: safe.includes(code) ? code : 'OPERATION_UNAVAILABLE' });
+    res.status(code === 'METHOD_NOT_ALLOWED' ? 405 : ['SERVER_NOT_CONFIGURED','PWA_NOT_CONFIGURED'].includes(code) ? 503 : 400).json({ error: safe.includes(code) ? code : 'OPERATION_UNAVAILABLE' });
   }
 }

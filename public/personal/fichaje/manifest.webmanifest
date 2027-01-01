@@ -1,15 +1,25 @@
 {
   "id": "/personal/fichaje/",
-  "name": "HORECA Personal",
-  "short_name": "Personal",
+  "name": "Taquería Maravillas",
+  "short_name": "Maravillas",
   "lang": "es",
   "start_url": "/personal/fichaje/",
   "scope": "/personal/fichaje/",
   "display": "standalone",
-  "background_color": "#f7f8fa",
-  "theme_color": "#df1733",
+  "background_color": "#0d172a",
+  "theme_color": "#0d172a",
   "icons": [
-    { "src": "/personal/fichaje/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "/personal/fichaje/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "/personal/fichaje/maravillas-icon-192-v2.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/personal/fichaje/maravillas-icon-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }

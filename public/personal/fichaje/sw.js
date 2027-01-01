@@ -11,8 +11,8 @@ self.addEventListener('push', event => {
   let payload;
   try { payload = event.data?.json(); } catch { return; }
   if (!payload || typeof payload.body !== 'string') return;
-  event.waitUntil(self.registration.showNotification('HORECA Personal', {
-    body: payload.body.slice(0, 250), icon: '/personal/fichaje/icon-192.png',
+  event.waitUntil(self.registration.showNotification('Taquería Maravillas', {
+    body: payload.body.slice(0, 250), icon: '/personal/fichaje/maravillas-icon-192.png',
     tag: typeof payload.tag === 'string' ? payload.tag : 'personnel-reminder',
     data: { url: '/personal/fichaje/' }
   }));
