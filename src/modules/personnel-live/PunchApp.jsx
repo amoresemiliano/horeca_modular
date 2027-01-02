@@ -90,20 +90,25 @@ export default function PunchApp() {
   const input = useRef(null), pending = useRef(false), epoch = useRef(0);
   const requestId = useRef(null);
   function lock() {
-    epoch.current += 1; setActiveModule('inicio'); setOpenedModules([]); setPin(''); setIdentity(null); setResult(null); setError('');
+    epoch.current += 1;
+    // Clear the visible state immediately; server-side logout revokes every grant.
+    void deviceRequest('module.logout').catch(() => {});
+    setActiveModule('inicio'); setOpenedModules([]); setPin(''); setIdentity(null); setResult(null); setError('');
     input.current?.focus();
   }
   useEffect(() => {
     // Strip legacy activation fragments; the common PWA link no longer needs one.
     if (location.hash) history.replaceState(null, '', '/personal/fichaje/');
-    const hide = () => { if (document.hidden) lock(); };
-    document.addEventListener('visibilitychange', hide);
-    return () => document.removeEventListener('visibilitychange', hide);
   }, []);
   useEffect(() => {
     if (!identity) return;
-    const timer = setTimeout(lock, 120000);
-    return () => clearTimeout(timer);
+    // Preserve the open view while switching apps, but enforce the absolute,
+    // server-issued session expiration even after a suspended mobile tab resumes.
+    const deadline = Date.now() + Math.min((identity.sessionExpiresIn || 120) * 1000, 900000);
+    const expire = () => { if (Date.now() >= deadline) lock(); };
+    const timer = setTimeout(lock, deadline - Date.now());
+    document.addEventListener('visibilitychange', expire);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', expire); };
   }, [identity]);
   const fail = err => setError(errors[err.message] || 'No se pudo confirmar la operación. Vuelve a intentarlo.');
   async function identify(digits) {
@@ -112,7 +117,8 @@ export default function PunchApp() {
     pending.current = true; setBusy(true); setError('');
     try {
       const verified = await deviceRequest('identify', { pin: digits });
-      if (current === epoch.current && !document.hidden) setIdentity(verified);
+      if (current === epoch.current) setIdentity(verified);
+      else await deviceRequest('module.logout').catch(() => {});
     } catch (err) {
       if (current === epoch.current) { setPin(''); fail(err); }
     } finally { pending.current = false; setBusy(false); }
@@ -134,13 +140,13 @@ export default function PunchApp() {
     try {
       const answer = await deviceRequest('pwaPunch', { pin, requestId: requestId.current });
       sessionStorage.removeItem('personnel-pwa-pending'); requestId.current = null;
-      if (current === epoch.current && !document.hidden) { setResult(answer); setPin(''); }
+      if (current === epoch.current) { setResult(answer); setPin(''); }
     } catch (err) {
       if (['PIN_REJECTED','DUPLICATE_PUNCH','DENIED','INVALID_INPUT','PWA_NOT_CONFIGURED','SERVER_NOT_CONFIGURED'].includes(err.message)) {
         sessionStorage.removeItem('personnel-pwa-pending'); requestId.current = null;
       }
       if (current === epoch.current) {
-        if (err.message === 'PIN_REJECTED') { setPin(''); setIdentity(null); }
+        if (err.message === 'PIN_REJECTED') lock();
         fail(err);
       }
     } finally { pending.current = false; setBusy(false); }

@@ -4,7 +4,7 @@ import { appOrigin, checkSupabaseKey } from '../../src/shared/config/environment
 import { serverSupabaseTarget } from '../supabaseEnvironment.js';
 
 export interface Request { method?: string; headers: Record<string, string | string[] | undefined>; body?: Record<string, unknown> }
-export interface Response { status(code: number): Response; json(value: unknown): void; setHeader(name: string, value: string): void }
+export interface Response { status(code: number): Response; json(value: unknown): void; setHeader(name: string, value: string | string[]): void }
 export function configuration() {
   try {
     if (process.env.PERSONNEL_BACKEND_ENABLED !== 'true' || !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.SUPABASE_ANON_KEY || !process.env.PERSONNEL_ORIGIN || (process.env.PERSONNEL_PIN_PEPPER || '').length < 32) throw new Error();

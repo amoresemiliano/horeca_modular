@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPin, pinLookup, verifyPin } from '../../server/personnel/security';
 import punchHandler from '../../api/personnel-punch';
 import adminHandler from '../../api/personnel';
+import moduleHandler from '../../api/personnel-module';
 import { cookieHeader, secureRequest, type Request, type Response } from '../../server/personnel/runtime';
 
 const mocks=vi.hoisted(()=>({rpc:vi.fn(),getUser:vi.fn(),clients:vi.fn()}));
@@ -9,7 +10,7 @@ vi.mock('@supabase/supabase-js',()=>({createClient:(...args:unknown[])=>{mocks.c
 const pepper='synthetic-test-pepper-at-least-thirty-two-bytes',org='10000000-0000-4000-8000-000000000001',unit='20000000-0000-4000-8000-000000000001';
 let stored='';
 beforeAll(async()=>{stored=await hashPin('1842',pepper)});
-function response(){const result={code:0,body:null as unknown,headers:{} as Record<string,string>,status(code:number){this.code=code;return this;},json(body:unknown){this.body=body;},setHeader(key:string,value:string){this.headers[key]=value;}};return result;}
+function response(){const result={code:0,body:null as unknown,headers:{} as Record<string,string|string[]>,status(code:number){this.code=code;return this;},json(body:unknown){this.body=body;},setHeader(key:string,value:string|string[]){this.headers[key]=value;}};return result;}
 function request(body:Record<string,unknown>,admin=false):Request{return {method:'POST',headers:{origin:'https://personnel.example.invalid',cookie:'__Host-personnel-device='+ 'A'.repeat(43),...(admin?{authorization:'Bearer synthetic-session'}:{})},body};}
 beforeEach(()=>{
  vi.stubEnv('PERSONNEL_BACKEND_ENABLED','true');vi.stubEnv('SUPABASE_URL','https://vmxjqwlfwnphorthhcwu.supabase.co');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','synthetic-service-test-only');vi.stubEnv('SUPABASE_ANON_KEY','synthetic-anon-test-only');vi.stubEnv('PERSONNEL_ORIGIN','https://personnel.example.invalid');vi.stubEnv('PERSONNEL_PIN_PEPPER',pepper);
@@ -56,5 +57,46 @@ describe('Personnel backend HTTP boundary and scrypt credentials',()=>{
  it('fails closed when disabled or cross-origin; cookie cannot become permanent URL state',()=>{
   expect(cookieHeader('secret')).not.toContain('http');expect(()=>secureRequest({...request({}),headers:{origin:'https://foreign.invalid'}},response() as Response)).toThrow('DENIED');
   vi.stubEnv('PERSONNEL_BACKEND_ENABLED','false');expect(()=>secureRequest(request({}),response())).toThrow('SERVER_NOT_CONFIGURED');
+ });
+});
+
+
+describe('PIN-bound PWA module sessions',()=>{
+ const cookies='__Host-personnel-pwa='+ 'A'.repeat(43)+'; __Host-personnel-pwa-session='+ 'B'.repeat(43);
+ const moduleRequest=(body:Record<string,unknown>)=>({...request(body),headers:{origin:'https://personnel.example.invalid',cookie:cookies}});
+ it('issues an HttpOnly session atomically after PIN verification, not the PIN or token in JSON',async()=>{
+  mocks.rpc.mockImplementation(async(name:string,params:Record<string,unknown>)=>{
+   if(name==='personnel_pwa_command'&&params.p_action==='context')return {data:{org},error:null};
+   if(name==='personnel_pwa_command'&&params.p_action==='login.prepare')return {data:{attemptId:'attempt',hash:stored},error:null};
+   if(name==='personnel_module_session'&&params.p_action==='login')return {data:{firstName:'Synthetic',timeZone:'Europe/Madrid',modules:['personal'],newDevice:true,moduleSession:true},error:null};
+   return {data:{error:'DENIED'},error:null};
+  });
+  const res=response();await punchHandler(request({action:'identify',pin:'1842'}),res);
+  expect(res.code).toBe(200);expect(res.body).toEqual({firstName:'Synthetic',timeZone:'Europe/Madrid',modules:['personal'],sessionExpiresIn:900});
+  expect(res.headers['Set-Cookie']).toEqual(expect.arrayContaining([expect.stringMatching(/^__Host-personnel-pwa=.*HttpOnly; Secure; SameSite=Strict/),expect.stringMatching(/^__Host-personnel-pwa-session=.*HttpOnly; Secure; SameSite=Strict; Max-Age=900/)]));
+  expect(mocks.rpc).toHaveBeenCalledWith('personnel_module_session',expect.objectContaining({p_action:'login',p_token_hash:expect.stringMatching(/^[a-f0-9]{64}$/),p_body:expect.objectContaining({verified:true,attemptId:'attempt'})}));
+ });
+ it('rejects module opening with device credential alone',async()=>{
+  const res=response();await punchHandler({...moduleRequest({action:'module.open',module:'compras'}),headers:{origin:'https://personnel.example.invalid',cookie:'__Host-personnel-pwa='+ 'A'.repeat(43)}},res);
+  expect(res.code).toBe(403);expect(mocks.rpc).not.toHaveBeenCalled();
+ });
+ it('accepts only known module audience and hashes both cookie credentials',async()=>{
+  mocks.rpc.mockResolvedValue({data:{ok:true,expiresAt:'2027-01-02T10:00:00Z'},error:null});
+  const res=response();await punchHandler(moduleRequest({action:'module.open',module:'compras'}),res);
+  expect(res.code).toBe(200);expect(res.body).toEqual({grant:expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),expiresAt:'2027-01-02T10:00:00Z'});
+  expect(mocks.rpc).toHaveBeenCalledWith('personnel_module_session',expect.objectContaining({p_action:'open',p_token_hash:expect.stringMatching(/^[a-f0-9]{64}$/),p_device_hash:expect.stringMatching(/^[a-f0-9]{64}$/),p_body:{module:'compras',grantHash:expect.stringMatching(/^[a-f0-9]{64}$/)}}));
+  mocks.rpc.mockClear();const bad=response();await punchHandler(moduleRequest({action:'module.open',module:'platform'}),bad);expect(bad.code).toBe(400);expect(mocks.rpc).not.toHaveBeenCalled();
+ });
+ it('clears root session cookie and revokes the root through the RPC',async()=>{
+  const res=response();await punchHandler(moduleRequest({action:'module.logout'}),res);expect(res.code).toBe(200);
+  expect(res.headers['Set-Cookie']).toBe('__Host-personnel-pwa-session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0');
+  expect(mocks.rpc).toHaveBeenCalledWith('personnel_module_session',expect.objectContaining({p_action:'logout'}));
+ });
+ it('rejects browser origin and invalid grant; verifies only server-to-server requests',async()=>{
+  const body={grant:'C'.repeat(43),module:'personal'};
+  const foreign=response();await moduleHandler(moduleRequest(body),foreign);expect(foreign.code).toBe(403);expect(mocks.rpc).not.toHaveBeenCalled();
+  mocks.rpc.mockResolvedValue({data:{ok:true,employeeId:'test-employee',module:'personal'},error:null});
+  const res=response();await moduleHandler({method:'POST',headers:{},body},res);expect(res.code).toBe(200);
+  expect(mocks.rpc).toHaveBeenCalledWith('personnel_module_session',expect.objectContaining({p_action:'verify',p_token_hash:expect.stringMatching(/^[a-f0-9]{64}$/),p_body:{module:'personal'}}));
  });
 });
