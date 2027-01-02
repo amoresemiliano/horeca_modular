@@ -77,3 +77,5 @@ body { margin: 0; }
 .punch-module-fallback{font-size:12px;text-align:center;padding:5px;color:#42536a}
 
 .punch-module-notice{margin:auto;text-align:center;padding:24px;max-width:360px;color:#142235}
+
+.punch-module-status{margin:auto;padding:20px;color:#142235;text-align:center;max-width:360px}

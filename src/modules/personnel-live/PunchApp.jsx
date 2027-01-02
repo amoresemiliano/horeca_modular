@@ -64,6 +64,51 @@ const moduleLinks = [
   { key: 'finanzas', label: 'Finanzas', icon: 'finance', href: 'https://ecfinanzas-alpha.vercel.app/' },
   { key: 'personal', label: 'Personal', icon: 'people', href: '/?module=Personal&section=Hoy' }
 ];
+// Embedded finance receives a grant only after a handshake from the exact frame.
+const financeEmbeddedUrl = () => {
+  if (!embedPreview) return null;
+  if (window.location.origin === 'https://horecamodular-git-feature-pwa-mobile-ux-vegen-s-projects.vercel.app')
+    return 'https://ecfinanzas-git-feature-pwa-mobile-ux-vegen-s-projects.vercel.app/?pwa=1';
+  if (window.location.origin === 'https://horecamodular.vercel.app')
+    return 'https://ecfinanzas-alpha.vercel.app/?pwa=1';
+  return null;
+};
+function FinanceFrame({ src }) {
+  const frame = useRef(null), [status, setStatus] = useState('loading');
+  const origin = new URL(src).origin;
+  useEffect(() => {
+    let active = true, requested = false, accepted = false;
+    const hello = () => frame.current?.contentWindow?.postMessage({type:'maravillas:hello',module:'finanzas'},origin);
+    const onMessage = async event => {
+      if (!active || event.source !== frame.current?.contentWindow || event.origin !== origin ||
+          event.data?.type !== 'maravillas:ready' || event.data?.module !== 'finanzas' || requested) return;
+      requested=true;accepted=true;
+      try {
+        const ticket=await deviceRequest('module.open',{module:'finanzas'});
+        if(!active)return;
+        frame.current?.contentWindow?.postMessage({type:'maravillas:grant',module:'finanzas',grant:ticket.grant,expiresAt:ticket.expiresAt},origin);
+        setStatus('ready');
+      }catch{
+        if(!active)return;
+        frame.current?.contentWindow?.postMessage({type:'maravillas:denied',module:'finanzas'},origin);
+        setStatus('denied');
+      }
+    };
+    window.addEventListener('message',onMessage);
+    hello();
+    const ping=setInterval(()=>{if(!accepted)hello()},1000);
+    const timeout=setTimeout(()=>{if(!accepted){clearInterval(ping);setStatus('unavailable')}},15000);
+    return ()=>{active=false;clearInterval(ping);clearTimeout(timeout);window.removeEventListener('message',onMessage)};
+  },[origin,src]);
+  return <>
+    {status==='loading'&&<p className="punch-module-status" role="status">Conectando Finanzas…</p>}
+    {status==='unavailable'&&<p className="punch-module-status" role="alert">El módulo no está disponible dentro de la app. Volvé a Inicio e inténtalo nuevamente.</p>}
+    {status==='denied'&&<p className="punch-module-status" role="alert">No se pudo autorizar el acceso a Finanzas.</p>}
+    <iframe ref={frame} title="Finanzas" src={src} hidden={status!=='ready'}
+      sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" referrerPolicy="no-referrer" />
+  </>;
+}
+
 function ModuleIcon({ kind }) {
   return <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     {kind === 'shopping' ? <><path d="M3 3h2l2.3 12h12l2-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></> :
@@ -177,7 +222,7 @@ export default function PunchApp() {
       {!identity && error && <a className="punch-secondary" href="/personal/fichaje/?legacy=1">Usar acceso anterior</a>}
     </section>
     {identity && permittedModules.filter(m => openedModules.includes(m.key)).map(m => <section key={m.key} className="punch-module" hidden={activeModule !== m.key} aria-label={m.label}>
-      {embedPreview ? <iframe title={m.label} src={m.href} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerPolicy="no-referrer" /> : <div className="punch-module-notice"><h2>{m.label}</h2><p>El acceso integrado todavía está en preparación. Puedes abrir el módulo con su acceso habitual.</p></div>}
+      {m.key === 'finanzas' && financeEmbeddedUrl() ? <FinanceFrame src={financeEmbeddedUrl()} /> : <div className="punch-module-notice"><h2>{m.label}</h2><p>El acceso integrado todavía está en preparación. Puedes abrir el módulo con su acceso habitual.</p></div>}
       <a className="punch-module-fallback" href={m.href} target="_blank" rel="noopener noreferrer">Abrir {m.label} si no se muestra correctamente</a>
     </section>)}
     {identity && permittedModules.length > 0 && <nav className="punch-bottom-nav" aria-label="Navegación de Maravillas">
